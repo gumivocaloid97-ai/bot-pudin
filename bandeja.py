@@ -119,6 +119,45 @@ def _panel_en_el_navegador() -> None:
 
 
 _ICONO = None
+_HILO = None
+SELLO = CARPETA / "bandeja.txt"
+
+
+def _latido() -> None:
+    """Mantiene fresco bandeja.txt mientras el icono viva.
+
+    El panel lo consulta antes de esconderse: si no hay icono, no se esconde
+    (si no, te quedarias sin ventana y sin bandeja para volver).
+    """
+    import time
+
+    while True:
+        vivo = _HILO is not None and _HILO.is_alive()
+        try:
+            if vivo:
+                SELLO.write_text(f"{os.getpid()}\n", encoding="utf-8")
+            else:
+                SELLO.unlink(missing_ok=True)
+        except OSError:
+            pass
+        time.sleep(15)
+
+
+def parar() -> None:
+    """Saca el icono antes de cerrar: si no, Windows deja el fantasma pegado
+    hasta que le pasas el mouse por encima."""
+    global _ICONO
+    if _ICONO is None:
+        return
+    try:
+        _ICONO.stop()
+    except Exception as error:  # noqa: BLE001
+        log.warning("No pude sacar el icono: %s", error)
+    _ICONO = None
+    try:
+        SELLO.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def refrescar() -> bool:
@@ -192,6 +231,10 @@ def iniciar(cliente) -> bool:
         log.warning("No pude crear el icono: %s", error)
         return False
 
-    threading.Thread(target=icono.run, name="bandeja", daemon=True).start()
+    global _HILO
+
+    _HILO = threading.Thread(target=icono.run, name="bandeja", daemon=True)
+    _HILO.start()
+    threading.Thread(target=_latido, name="bandeja-latido", daemon=True).start()
     log.info("Icono en la bandeja del sistema listo")
     return True
