@@ -1,5 +1,5 @@
 # Archivos que viajan en las actualizaciones (uno por linea).
-# Si agrego uno nuevo, va aca y el bot lo baja solo.
+# La lista la manda el servidor: si agrego uno nuevo, lo pongo aca.
 bot.py
 musica.py
 niveles.py
@@ -39,3 +39,4 @@ Registro en vivo.bat
 Empaquetar registros.bat
 empaquetar_registros.py
 Como activar la IA.txt
+archivos.txt
