@@ -2260,6 +2260,18 @@ def una_sola_instancia() -> bool:
     return False
 
 
+def _anotar_arranque() -> None:
+    """Deja escrito quien arranco este bot: sirve para cazar copias."""
+    try:
+        with (Path(__file__).resolve().parent / "arranques.txt").open("a", encoding="utf-8") as archivo:
+            archivo.write(
+                f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} pid={os.getpid()} "
+                f"padre={os.getppid()} carpeta={Path.cwd()}\n"
+            )
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _vigilar_crasheos() -> None:
     """Deja escrito si el proceso revienta por dentro (crash nativo, sin traceback)."""
     try:
@@ -2275,6 +2287,7 @@ def _vigilar_crasheos() -> None:
 
 
 if __name__ == "__main__":
+    _anotar_arranque()
     _vigilar_crasheos()
 
     # "Apagar" es definitivo: nadie lo vuelve a prender hasta que lo pidas.
