@@ -6,7 +6,10 @@ import json
 import os
 import queue
 import socket
+import subprocess
+import sys
 import threading
+import webbrowser
 import time
 import tkinter as tk
 import urllib.error
@@ -17,6 +20,7 @@ CARPETA = Path(__file__).resolve().parent
 ICONO = CARPETA / "icono.png"
 PUERTO_BOT = 8777
 PUERTO_VENTANA = 8778
+PUERTO_REGISTROS = 8788
 API = f"http://127.0.0.1:{PUERTO_BOT}"
 
 FONDO = "#101216"
@@ -164,7 +168,7 @@ class Ventana:
         self.boton(botones, "Reiniciar", lambda: self.accion("reiniciar", "Reiniciando el bot…"), principal=True)
         self.boton(botones, "Buscar actualización", lambda: self.accion("actualizar", "Buscando versión nueva…"))
         self.boton(botones, "Carpeta", lambda: self.accion("carpeta", "Abrí la carpeta."))
-        self.boton(botones, "bot.log", lambda: self.accion("registro", "Abrí bot.log."))
+        self.boton(botones, "Registros", self.ver_registros)
         self.boton(botones, "Apagar", self.apagar, peligro=True)
 
         caja_registro = tk.Frame(envuelto, bg=PANEL, highlightbackground=BORDE, highlightthickness=1)
@@ -312,6 +316,32 @@ class Ventana:
         if not messagebox.askyesno("Apagar", "¿Apagar el bot?\nDespués lo arrancás con Arrancar Bot.bat."):
             return
         self.accion("detener", "Apagando el bot…")
+
+    def ver_registros(self) -> None:
+        """Abre los registros en vivo. Anda aunque el bot este apagado."""
+        try:
+            andando = False
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as prueba:
+                prueba.settimeout(0.4)
+                andando = prueba.connect_ex(("127.0.0.1", PUERTO_REGISTROS)) == 0
+            if not andando:
+                import inicio
+
+                extra = {"creationflags": inicio.SIN_VENTANA} if sys.platform == "win32" else {}
+                subprocess.Popen(
+                    [str(inicio.python_oculto()), str(CARPETA / "ver_logs.py")],
+                    cwd=str(CARPETA), **extra,
+                )
+                for _ in range(20):
+                    time.sleep(0.15)
+                    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as prueba:
+                        prueba.settimeout(0.3)
+                        if prueba.connect_ex(("127.0.0.1", PUERTO_REGISTROS)) == 0:
+                            break
+            webbrowser.open(f"http://127.0.0.1:{PUERTO_REGISTROS}/")
+            self.nota.configure(text="Abrí los registros en el navegador.")
+        except Exception as error:  # noqa: BLE001
+            self.nota.configure(text=f"No pude abrir los registros: {error}")
 
     def arrancar(self) -> None:
         self.boton_arrancar.configure(state="disabled")
