@@ -9,6 +9,8 @@ import asyncio
 from datetime import date
 import datetime
 import logging
+import subprocess
+import sys
 import unicodedata
 import time
 import os
@@ -2267,6 +2269,47 @@ def una_sola_instancia() -> bool:
     return False
 
 
+def _orden_desalojo() -> str:
+    """PowerShell: cierra las otras copias de esta carpeta, salvo mis antepasados."""
+    carpeta = str(Path(__file__).resolve().parent).lower()
+    return (
+        "$yo = $PID; $mios = @($yo); $p = $yo;"
+        " for ($i = 0; $i -lt 5; $i++) {"
+        "   $info = Get-CimInstance Win32_Process -Filter \"ProcessId=$p\" -ErrorAction SilentlyContinue;"
+        "   if (-not $info) { break }; $p = $info.ParentProcessId;"
+        "   if (-not $p) { break }; $mios += $p };"
+        f" $r = '{carpeta}';"
+        " Get-CimInstance Win32_Process | Where-Object {"
+        "   $_.Name -like 'python*' -and $mios -notcontains $_.ProcessId -and ("
+        "     ($_.ExecutablePath -and $_.ExecutablePath.ToLower().StartsWith($r)) -or"
+        "     ($_.CommandLine -and $_.CommandLine.ToLower().Contains($r)) ) } |"
+        " ForEach-Object { Write-Output $_.ProcessId;"
+        "   Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+    )
+
+
+def _desalojar_copias() -> None:
+    """Tengo el candado, asi que las otras copias sobran: las cierro.
+
+    Sirve para los supervisores viejos que quedaron en memoria con el codigo de
+    antes (reemplazar los archivos no cambia un proceso ya andando).
+    """
+    if sys.platform != "win32":
+        return
+    try:
+        salida = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", _orden_desalojo()],
+            capture_output=True, text=True, timeout=25, check=False,
+        )
+        cerrados = [l.strip() for l in (salida.stdout or "").splitlines() if l.strip().isdigit()]
+        if cerrados:
+            log.warning("Cerre %s copia(s) que sobraban: %s", len(cerrados), ", ".join(cerrados))
+        else:
+            log.info("Sin copias de mas para cerrar")
+    except Exception as error:  # noqa: BLE001
+        log.warning("No pude cerrar las copias que sobraban: %s", error)
+
+
 def _avatar_chico(datos: bytes) -> bytes:
     """Recorta a 256x256 para no subir un PNG de un mega."""
     from io import BytesIO
@@ -2384,6 +2427,7 @@ if __name__ == "__main__":
         print("  Cerra las copias con Limpiar.bat y volve a intentar.")
         time.sleep(8)
         raise SystemExit(0)
+    _desalojar_copias()
     actualizar.asegurar_paquetes()
     actualizar.asegurar_tkinter()
     if actualizar.reparar():
