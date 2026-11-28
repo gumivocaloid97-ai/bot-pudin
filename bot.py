@@ -18,11 +18,30 @@ import os
 import random
 from pathlib import Path
 
-import candado
+def _tomar_candado(puerto: int = 47777):
+    """Una sola copia por PC, tomado ANTES de importar discord.
 
-if __name__ == "__main__" and not candado.tomar():
+    Asi un reinicio no deja la ventana donde el supervisor crea que no hay
+    nadie y lanza otra copia.
+    """
+    import socket
+
+    for _ in range(5):
+        try:
+            tomado = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            tomado.bind(("127.0.0.1", puerto))
+            tomado.listen(1)
+            return tomado
+        except OSError:
+            time.sleep(1)
+    return None
+
+
+CANDADO = _tomar_candado() if __name__ == "__main__" else None
+
+if __name__ == "__main__" and CANDADO is None:
     print("  Ya hay otro Bot Pudin corriendo en esta PC.")
-    print("  No arranco una segunda copia. Codigo 9 para el supervisor.")
+    print("  No arranco una segunda copia (codigo 9 para el supervisor).")
     raise SystemExit(9)
 
 import discord
@@ -2441,11 +2460,11 @@ if __name__ == "__main__":
         print("  Para prenderlo: Pudin.bat (o Arrancar Bot.bat).")
         raise SystemExit(0)
 
-    if not candado.tiene():
+    if CANDADO is None:
         log.error("Ya hay otro Bot Pudin corriendo en esta PC. No arranco una segunda copia.")
         print("  Ya hay otro Bot Pudin corriendo.")
-        print("  Cerra las copias con Limpiar.bat y volve a intentar.")
         raise SystemExit(9)
+    actualizar.asegurar_archivos()
     _desalojar_copias()
     actualizar.asegurar_paquetes()
     actualizar.asegurar_tkinter()
