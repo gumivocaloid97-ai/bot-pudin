@@ -39,7 +39,13 @@ PROVEEDORES = {
 
 # Si el modelo no existe con esa clave, prueba el siguiente de la lista.
 MODELOS = {
-    "groq": ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "llama3-70b-8192", "gemma2-9b-it"],
+    "groq": [
+        "llama-3.3-70b-versatile",
+        "openai/gpt-oss-120b",
+        "llama-3.1-8b-instant",
+        "openai/gpt-oss-20b",
+        "qwen/qwen3-32b",
+    ],
     "openai": ["gpt-4o-mini", "gpt-4.1-mini", "gpt-3.5-turbo"],
     "openrouter": [
         "meta-llama/llama-3.3-70b-instruct:free",
@@ -170,6 +176,8 @@ def diagnostico() -> str:
             f"Clave leida de {_usado}.",
             f"Proveedor: {proveedor()} | Modelo: {modelo()}",
             f"Modelos de respaldo: {', '.join(modelos()[1:3]) or 'ninguno'}",
+            "Modelos de tu cuenta: "
+            + (", ".join(_DISPONIBLES_VISTOS[:3]) or "todavia no le pregunte al proveedor"),
             "Si un modelo no existe, lo cambio solo y lo recuerdo en ia_modelo.txt.",
         ]
         return "\n".join(lineas)
@@ -319,6 +327,52 @@ def respuesta_simple(pregunta: str) -> str:
     )
 
 
+# No son para conversar: se descartan al elegir.
+NO_SIRVEN = ("whisper", "tts", "guard", "embed", "moderation", "rerank")
+
+# De mas grande a mas chico: el primero que aparezca, gana.
+PREFERIDOS = ("llama-3.3-70b", "gpt-oss-120b", "llama-3.1-8b", "gpt-oss-20b",
+              "qwen", "kimi", "deepseek", "llama", "gemma", "mixtral", "mistral")
+
+
+_DISPONIBLES_VISTOS: list[str] = []
+
+
+def _utiles(nombres: list[str]) -> list[str]:
+    """Ordena los modelos del proveedor de mejor a peor para conversar."""
+    limpios = [n for n in nombres if not any(feo in n.lower() for feo in NO_SIRVEN)]
+    orden: list[str] = []
+    for preferido in PREFERIDOS:
+        for nombre in limpios:
+            if preferido in nombre.lower() and nombre not in orden:
+                orden.append(nombre)
+    for nombre in limpios:
+        if nombre not in orden:
+            orden.append(nombre)
+    return orden
+
+
+async def _disponibles() -> list[str]:
+    """Le pregunta al proveedor que modelos tiene (GET .../models)."""
+    if not configurada():
+        return []
+    url = direccion().replace("/chat/completions", "/models")
+    cabeceras = {"Authorization": f"Bearer {clave()}", "User-Agent": "BotPudin"}
+    try:
+        espera = aiohttp.ClientTimeout(total=ESPERA)
+        async with aiohttp.ClientSession(timeout=espera) as sesion:
+            async with sesion.get(url, headers=cabeceras) as r:
+                if r.status >= 400:
+                    return []
+                datos = await r.json()
+        vistos = [str(m.get("id")) for m in datos.get("data", []) if m.get("id")]
+        if vistos:
+            _DISPONIBLES_VISTOS[:] = _utiles(vistos)
+        return vistos
+    except (aiohttp.ClientError, OSError, ValueError, asyncio.TimeoutError):
+        return []
+
+
 async def _consultar(nombre_modelo: str, mensajes: list[dict]) -> tuple[str, str]:
     """Un pedido a la IA. Devuelve (resultado, texto).
 
@@ -379,9 +433,18 @@ async def responder(pregunta: str, canal: int = 0) -> str:
         mensajes.extend(_historial.get(canal, []))
     mensajes.append({"role": "user", "content": pregunta})
 
+    # Primero lo que el usuario eligio, despues lo que la cuenta tiene de verdad,
+    # y al final la lista de fabrica por si la consulta de modelos falla.
+    disponibles = _utiles(await _disponibles())
+    candidatos: list[str] = []
+    for nombre in (ajustes().get("modelo"), _modelo_guardado(proveedor()),
+                   *disponibles, *modelos()):
+        if nombre and nombre not in candidatos:
+            candidatos.append(nombre)
+
     ultimo = ""
     respuesta = ""
-    for nombre in modelos():
+    for nombre in candidatos:
         resultado, detalle = await _consultar(nombre, mensajes)
         if resultado == "ok":
             respuesta = detalle
