@@ -70,6 +70,7 @@ def reinicio_pedido() -> bool:
 
 CODIGOS = {
     0: "salio solo",
+    9: "ya hay otro bot andando (otra copia tiene el candado)",
     1: "error de Python (mira el final de bot.log)",
     2: "error de argumentos",
     -1: "lo mataron (Task Manager / Limpiar / otro programa)",
@@ -125,10 +126,23 @@ def main() -> None:
             anotar("apagado a pedido (la nota queda hasta que lo prendan)")
             return
 
+        if codigo == 9:
+            # Otra copia tiene el candado: no tiene sentido lanzar mas, solo vigilar.
+            anotar("ya hay otro bot andando: no lanzo mas, lo vigilo")
+            fallos = 0
+            while ocupado(PUERTO_BOT) and not apagado_pedido():
+                time.sleep(MIRAR_CADA)
+            continue
+
         if reinicio_pedido():
             anotar("reinicio pedido: espero que vuelva y no lanzo otro")
             fallos = 0
-            esperar(ESPERA_REINICIO)
+            # El bot que vuelve (execv en Windows cambia el PID) tarda unos
+            # segundos en tomar el candado; si no espero, lanzo una copia de mas.
+            for _ in range(60):
+                if apagado_pedido() or ocupado(PUERTO_BOT):
+                    break
+                time.sleep(1)
             continue
 
         fallos = fallos + 1 if segundos < 60 else 0
