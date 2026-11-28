@@ -190,12 +190,18 @@ class Ventana:
         botones = tk.Frame(envuelto, bg=FONDO)
         botones.pack(fill="x", pady=(12, 14))
         self.boton_arrancar = self.boton(botones, "Arrancar el bot", self.arrancar, principal=True)
-        self.boton_arrancar.configure(state="disabled", disabledforeground="#5c6470")
-        self.boton(botones, "Reiniciar", lambda: self.accion("reiniciar", "Reiniciando el bot…"), principal=True)
-        self.boton(botones, "Buscar actualización", lambda: self.accion("actualizar", "Buscando versión nueva…"))
-        self.boton(botones, "Carpeta", lambda: self.accion("carpeta", "Abrí la carpeta."))
-        self.boton(botones, "Registros", self.ver_registros)
-        self.boton(botones, "Apagar", self.apagar, peligro=True)
+        self.boton_arrancar.configure(disabledforeground="#5c6470")
+        self.boton_reiniciar = self.boton(
+            botones, "Reiniciar", lambda: self.accion("reiniciar", "Reiniciando el bot…"), principal=True)
+        self.boton_actualizar = self.boton(
+            botones, "Buscar actualización", lambda: self.accion("actualizar", "Buscando versión nueva…"))
+        self.boton_carpeta = self.boton(botones, "Carpeta", lambda: self.accion("carpeta", "Abrí la carpeta."))
+        self.boton_registros = self.boton(botones, "Registros", self.ver_registros)
+        self.boton_apagar = self.boton(botones, "Apagar", self.apagar, peligro=True)
+        self.prender(self.boton_arrancar, False)
+        self.prender(self.boton_reiniciar, False)
+        self.prender(self.boton_actualizar, False)
+        self.prender(self.boton_apagar, False)
 
         self.cerrar_en_bandeja = tk.BooleanVar(value=leer_cerrar_en_bandeja())
         tk.Checkbutton(
@@ -243,6 +249,16 @@ class Ventana:
         )
         boton.pack(side="left", padx=(0, 8))
         return boton
+
+    def prender(self, boton: tk.Button, prendido: bool) -> None:
+        """Habilita o apaga el boton. Apagado no lleva la manito del mouse."""
+        try:
+            boton.configure(
+                state="normal" if prendido else "disabled",
+                cursor="hand2" if prendido else "",
+            )
+        except tk.TclError:
+            pass
 
     # ---------- ventana ----------
 
@@ -334,7 +350,10 @@ class Ventana:
         if nombre in ("reiniciar", "actualizar"):
             self.arrancando = True
             self.encendido = time.time()
-            self.boton_arrancar.configure(state="disabled")
+            self.prender(self.boton_arrancar, False)
+            self.prender(self.boton_reiniciar, False)
+            self.prender(self.boton_actualizar, False)
+            self.prender(self.boton_apagar, False)
         threading.Thread(target=self._mandar, args=(nombre, mensaje), daemon=True).start()
 
     def _mandar(self, nombre: str, mensaje: str) -> None:
@@ -391,14 +410,14 @@ class Ventana:
             self.nota.configure(text=f"No pude abrir los registros: {error}")
 
     def arrancar(self) -> None:
-        self.boton_arrancar.configure(state="disabled")
+        self.prender(self.boton_arrancar, False)
         try:
             import inicio
 
             arrancado = inicio.arrancar(limpiar_apagado=True)
         except Exception as error:  # noqa: BLE001
             self.nota.configure(text=f"No pude arrancarlo: {error}")
-            self.boton_arrancar.configure(state="normal")
+            self.prender(self.boton_arrancar, True)
             return
         if arrancado is False:
             self.nota.configure(text="El bot ya está andando.")
@@ -433,15 +452,23 @@ class Ventana:
             if self.arrancando and time.time() - self.encendido < 75:
                 self.estado.configure(text="  Arrancando…  ", bg="#2e2716", fg=AMARILLO)
                 self.nota.configure(text="Arrancando el bot, dale unos segundos…")
-                self.boton_arrancar.configure(state="disabled")
+                self.prender(self.boton_arrancar, False)
             else:
                 self.arrancando = False
                 self.estado.configure(text="  Apagado  ", bg="#2e1a1c", fg=ROJO)
                 self.nota.configure(text="El bot no está corriendo. Apretá Arrancar el bot.")
-                self.boton_arrancar.configure(state="normal")
+                self.prender(self.boton_arrancar, True)
+                self.prender(self.boton_reiniciar, False)
+                self.prender(self.boton_actualizar, False)
+                self.prender(self.boton_apagar, False)
+                self.boton_arrancar.configure(disabledforeground="#5c6470")
             return
 
         self.version.configure(text="v" + str(datos.get("version", "—")))
+        self.prender(self.boton_arrancar, False)
+        self.prender(self.boton_reiniciar, True)
+        self.prender(self.boton_actualizar, True)
+        self.prender(self.boton_apagar, True)
         if datos.get("usuario"):
             self.subtitulo.configure(text=f"{datos['usuario']} · panel de control")
         if datos.get("conectado"):
@@ -459,7 +486,7 @@ class Ventana:
         self.pintar_servidores(datos.get("servidores", []))
 
         self.arrancando = False
-        self.boton_arrancar.configure(state="disabled")
+        self.prender(self.boton_arrancar, False)
 
     def pintar_servidores(self, servidores: list) -> None:
         while len(self.chips) < len(servidores):
