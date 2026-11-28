@@ -2259,7 +2259,23 @@ def una_sola_instancia() -> bool:
     return False
 
 
+def _vigilar_crasheos() -> None:
+    """Deja escrito si el proceso revienta por dentro (crash nativo, sin traceback)."""
+    try:
+        import faulthandler
+
+        carpeta = Path(__file__).resolve().parent
+        archivo = open(carpeta / "crasheo.txt", "a", encoding="utf-8")
+        archivo.write(f"\n=== arranque {datetime.datetime.now():%Y-%m-%d %H:%M:%S} ===\n")
+        archivo.flush()
+        faulthandler.enable(file=archivo, all_threads=True)
+    except Exception as error:  # noqa: BLE001
+        log.warning("No pude vigilar crasheos: %s", error)
+
+
 if __name__ == "__main__":
+    _vigilar_crasheos()
+
     # "Apagar" es definitivo: nadie lo vuelve a prender hasta que lo pidas.
     if (Path(__file__).resolve().parent / "detener.txt").exists():
         log.info("Apagado a pedido: no arranco. Prendelo con Pudin.bat.")
