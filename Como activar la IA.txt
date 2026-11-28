@@ -9,16 +9,32 @@ COMO ACTIVAR LA IA DE PUDIN
 
    Gemini -> https://aistudio.google.com/apikey
 
-2) En la carpeta del bot (la que tiene Pudin.bat y bot.py) crea un archivo
+2) El bot adivina el proveedor por como empieza la clave:
+      gsk_...      -> Groq
+      AIza...      -> Google Gemini
+      sk-or-v1...  -> OpenRouter
+      sk-...       -> OpenAI
+      xai-...      -> xAI (Grok)
+   Si el modelo que pide no esta en tu cuenta, prueba otro solo y lo
+   recuerda en ia_modelo.txt. No hay que configurar nada.
+
+3) En la carpeta del bot (la que tiene Pudin.bat y bot.py) crea un archivo
    de texto llamado:
 
        ia_clave.txt
 
    Pega la clave adentro y nada mas (una sola linea). Guarda.
 
-3) Ya esta: proba /ia. NO hace falta reiniciar.
+4) Ya esta: proba /ia. NO hace falta reiniciar.
 
 ----------------------------------------
+SI DICE "no pude usar la IA con esa clave"
+- Fijate de que proveedor es la clave (mira la tabla del punto 2).
+- Si es de otro proveedor, podes forzarlo en ia.txt:  proveedor=openrouter
+- Si es una clave de Groq nueva, quiza no tenga acceso al modelo grande:
+  el bot ya prueba los chicos solo. Si igual no anda, poné en ia.txt:
+      modelo=llama-3.1-8b-instant
+
 SI SIGUE DICIENDO "sin clave"
 
 - Mira que no se haya llamado "ia_clave.txt.txt". En el Explorador de Windows
@@ -37,7 +53,7 @@ OTRO PROVEEDOR (opcional)
 
 Crea ia.txt en la misma carpeta:
 
-   proveedor=gemini      (groq, openai, openrouter, gemini, ollama)
+   proveedor=gemini      (groq, openai, openrouter, gemini, xai, ollama)
    modelo=               (vacio = el de fabrica)
    clave=gsk_...         (tambien se puede poner la clave aca)
 
