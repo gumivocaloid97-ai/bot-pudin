@@ -12,6 +12,7 @@ DESTINO = CARPETA / "registros.zip"
 ARCHIVOS = (
     "bot.log",
     "supervisor.log",
+    "bandeja-panel.log",
     "arranques.txt",
     "crasheo.txt",
     "panel.log",
