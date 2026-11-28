@@ -49,6 +49,7 @@ except ModuleNotFoundError:
 
 SERVIDOR_PRINCIPAL = 1575699459680112721
 ICONO_SERVIDOR = Path(__file__).resolve().parent / "icono-servidor.png"
+MARCA_AVATAR = Path(__file__).resolve().parent / "avatar.txt"
 
 try:
     import latencia
@@ -527,6 +528,7 @@ async def on_ready() -> None:
         log.info("Servidor: %s | miembros: %s", servidor.name, servidor.member_count)
     principal = client.get_guild(SERVIDOR_PRINCIPAL) or (client.guilds[0] if client.guilds else None)
     await _guardar_icono(principal)
+    await _avatar_del_servidor(principal)
 
     if latencia is not None and not _LATENCIA_LISTA:
         _LATENCIA_LISTA = True
@@ -2263,6 +2265,56 @@ def una_sola_instancia() -> bool:
                 _CANDADO = None
             time.sleep(1)
     return False
+
+
+def _avatar_chico(datos: bytes) -> bytes:
+    """Recorta a 256x256 para no subir un PNG de un mega."""
+    from io import BytesIO
+
+    from PIL import Image
+
+    imagen = Image.open(BytesIO(datos)).convert("RGBA").resize((256, 256), Image.LANCZOS)
+    salida = BytesIO()
+    imagen.save(salida, format="PNG")
+    return salida.getvalue()
+
+
+async def _poner_avatar(cliente, datos: bytes, clave: str) -> bool:
+    """Pone la imagen como avatar del bot, una sola vez por cambio."""
+    try:
+        if MARCA_AVATAR.exists() and MARCA_AVATAR.read_text(encoding="utf-8").strip() == clave:
+            return False
+    except OSError:
+        pass
+    try:
+        nuevo = _avatar_chico(datos)
+    except Exception as error:  # noqa: BLE001
+        log.warning("No pude preparar el avatar, mando el original: %s", error)
+        nuevo = datos
+    try:
+        await cliente.user.edit(avatar=nuevo)
+    except Exception as error:  # noqa: BLE001
+        log.warning("No pude cambiar el avatar del bot: %s", error)
+        return False
+    try:
+        MARCA_AVATAR.write_text(clave, encoding="utf-8")
+    except OSError:
+        pass
+    log.info("Puse la imagen del servidor como avatar del bot")
+    return True
+
+
+async def _avatar_del_servidor(servidor) -> bool:
+    """Usa la imagen del servidor tambien en el avatar de Discord."""
+    if servidor is None or getattr(servidor, "icon", None) is None:
+        return False
+    if not ICONO_SERVIDOR.exists():
+        return False
+    try:
+        datos = ICONO_SERVIDOR.read_bytes()
+    except OSError:
+        return False
+    return await _poner_avatar(client, datos, f"{servidor.id}:{servidor.icon.key}")
 
 
 async def _guardar_icono(servidor) -> bool:
