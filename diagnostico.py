@@ -14,7 +14,7 @@ SALIDA = CARPETA / "diagnostico.txt"
 ARCHIVOS = (
     "bot.py", "app.py", "pudin.py", "panel.py", "panel.html", "bandeja.py",
     "supervisor.py", "inicio.py", "icono.png", "version.txt", "ia.py", "latencia.py",
-    "limpiar.py", "pudin.py", "ia.py",
+    "limpiar.py", "pudin.py",
 )
 RUNTIME = (
     "python.exe", "pythonw.exe", "python312.dll", "_tkinter.pyd",
@@ -80,6 +80,16 @@ def main() -> None:
             anotar(f"  {modulo:8}: FALTA ({error}) -> corré Instalar Pillow.bat")
     anotar(f"  icono.png : {'SI' if (CARPETA / 'icono.png').exists() else 'NO'}")
     anotar("  Si la libreria esta OK y no ves el icono, puede estar en la flechita ^ de la barra.")
+
+    anotar("")
+    anotar("--- ultimo crasheo (si hubo) ---")
+    crasheo = CARPETA / "crasheo.txt"
+    if crasheo.exists():
+        lineas = crasheo.read_text(encoding="utf-8", errors="replace").strip().splitlines()
+        for linea in lineas[-12:]:
+            anotar(f"  {linea}")
+    else:
+        anotar("  no hay crasheo.txt (nunca reviento por dentro)")
 
     anotar("")
     anotar("--- IA ---")
