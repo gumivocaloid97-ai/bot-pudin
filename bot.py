@@ -8,6 +8,7 @@
 import asyncio
 from datetime import date
 import datetime
+import json
 import logging
 import subprocess
 import sys
@@ -2269,43 +2270,74 @@ def una_sola_instancia() -> bool:
     return False
 
 
-def _orden_desalojo() -> str:
-    """PowerShell: cierra las otras copias de esta carpeta, salvo mis antepasados."""
-    carpeta = str(Path(__file__).resolve().parent).lower()
-    return (
-        "$yo = $PID; $mios = @($yo); $p = $yo;"
-        " for ($i = 0; $i -lt 5; $i++) {"
-        "   $info = Get-CimInstance Win32_Process -Filter \"ProcessId=$p\" -ErrorAction SilentlyContinue;"
-        "   if (-not $info) { break }; $p = $info.ParentProcessId;"
-        "   if (-not $p) { break }; $mios += $p };"
-        f" $r = '{carpeta}';"
-        " Get-CimInstance Win32_Process | Where-Object {"
-        "   $_.Name -like 'python*' -and $mios -notcontains $_.ProcessId -and ("
-        "     ($_.ExecutablePath -and $_.ExecutablePath.ToLower().StartsWith($r)) -or"
-        "     ($_.CommandLine -and $_.CommandLine.ToLower().Contains($r)) ) } |"
-        " ForEach-Object { Write-Output $_.ProcessId;"
-        "   Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+def _ps(orden: str) -> str:
+    """Corre PowerShell sin abrir ninguna ventana y devuelve la salida."""
+    extra = {"creationflags": 0x08000000} if sys.platform == "win32" else {}  # CREATE_NO_WINDOW
+    salida = subprocess.run(
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", orden],
+        capture_output=True, text=True, timeout=25, check=False, **extra,
     )
+    return (salida.stdout or "").strip()
+
+
+def _pids_a_cerrar(procesos: list[dict], yo: int, mios: set[int]) -> list[int]:
+    """Las copias sobrantes: ni yo ni mis padres."""
+    cerrar = []
+    for proceso in procesos:
+        pid = int(proceso.get("ProcessId") or 0)
+        if pid and pid != yo and pid not in mios and pid not in cerrar:
+            cerrar.append(pid)
+    return cerrar
 
 
 def _desalojar_copias() -> None:
     """Tengo el candado, asi que las otras copias sobran: las cierro.
 
     Sirve para los supervisores viejos que quedaron en memoria con el codigo de
-    antes (reemplazar los archivos no cambia un proceso ya andando).
+    antes (reemplazar los archivos no cambia un proceso ya andando). El PID va
+    escrito a mano: $PID en PowerShell es el de PowerShell, no el mio.
     """
     if sys.platform != "win32":
         return
+    yo = os.getpid()
+    carpeta = str(Path(__file__).resolve().parent).lower()
     try:
-        salida = subprocess.run(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", _orden_desalojo()],
-            capture_output=True, text=True, timeout=25, check=False,
+        mios_texto = _ps(
+            f"$p = {yo}; $m = @($p);"
+            " for ($i = 0; $i -lt 6; $i++) {"
+            '   $info = Get-CimInstance Win32_Process -Filter "ProcessId=$p" -ErrorAction SilentlyContinue;'
+            "   if (-not $info) { break };"
+            "   $p = $info.ParentProcessId;"
+            "   if (-not $p -or $p -eq 0) { break };"
+            "   $m += $p };"
+            " ($m -join ',')"
         )
-        cerrados = [l.strip() for l in (salida.stdout or "").splitlines() if l.strip().isdigit()]
-        if cerrados:
-            log.warning("Cerre %s copia(s) que sobraban: %s", len(cerrados), ", ".join(cerrados))
-        else:
+        mios = {int(x) for x in mios_texto.replace("\r", "").split(",") if x.strip().isdigit()}
+        mios.add(yo)
+        if len(mios) < 2:
+            # Si no se leer mi cadena de padres, no toco nada: prefiero que
+            # queden copias antes que matarme a mi o a mi supervisor.
+            log.warning("No pude leer mis procesos padre; no cierro ninguna copia")
+            return
+
+        listado = _ps(
+            f"$r = '{carpeta}';"
+            " Get-CimInstance Win32_Process | Where-Object {"
+            "   $_.Name -like 'python*' -and ("
+            "     ($_.ExecutablePath -and $_.ExecutablePath.ToLower().StartsWith($r)) -or"
+            "     ($_.CommandLine -and $_.CommandLine.ToLower().Contains($r)) ) } |"
+            " Select-Object ProcessId, ParentProcessId | ConvertTo-Json -Compress"
+        )
+        datos = json.loads(listado) if listado else []
+        if isinstance(datos, dict):
+            datos = [datos]
+
+        cerrar = _pids_a_cerrar(datos, yo, mios)
+        if not cerrar:
             log.info("Sin copias de mas para cerrar")
+            return
+        _ps("Stop-Process -Id " + ",".join(str(p) for p in cerrar) + " -Force -ErrorAction SilentlyContinue")
+        log.warning("Cerre %s copia(s) que sobraban: %s (yo soy %s)", len(cerrar), cerrar, yo)
     except Exception as error:  # noqa: BLE001
         log.warning("No pude cerrar las copias que sobraban: %s", error)
 
