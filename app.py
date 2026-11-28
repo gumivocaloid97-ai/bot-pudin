@@ -288,8 +288,11 @@ class Ventana:
         if evento.widget is not self.raiz or self.raiz.state() != "iconic":
             return
         if self.casillas["minimizar_bandeja"].get():
-            self.raiz.withdraw()
-            self.nota.configure(text="Queda en la bandeja, al lado del reloj.")
+            if self.hay_bandeja():
+                self.raiz.withdraw()
+                self.nota.configure(text="Queda en la bandeja, al lado del reloj.")
+            else:
+                self.nota.configure(text="El bot no tiene icono en la bandeja: lo dejo en la barra.")
 
     def guardar_ajuste(self, nombre: str) -> None:
         prendido = self.casillas[nombre].get()
@@ -306,11 +309,10 @@ class Ventana:
         self.nota.configure(text=avisos[nombre])
 
     def hay_bandeja(self) -> bool:
-        """True si el bot contesta: quiere decir que hay icono al lado del reloj."""
+        """True si el bot tiene el icono puesto al lado del reloj."""
         try:
-            pedir("/api/estado", espera=1.0)
-            return True
-        except Exception:  # noqa: BLE001
+            return time.time() - (CARPETA / "bandeja.txt").stat().st_mtime < 90
+        except OSError:
             return False
 
     def esconder(self) -> None:
