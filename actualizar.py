@@ -220,6 +220,13 @@ def reiniciar() -> None:
         pass
 
     try:
+        import bandeja
+
+        bandeja.parar()
+    except Exception:  # noqa: BLE001
+        pass
+
+    try:
         os.execv(sys.executable, [sys.executable, str(CARPETA / "bot.py")])
     except Exception as error:  # noqa: BLE001
         log.error("No pude reiniciar con execv: %r", error)
