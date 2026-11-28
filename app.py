@@ -27,21 +27,37 @@ def icono() -> Path:
     return ICONO_SERVIDOR if ICONO_SERVIDOR.exists() else ICONO
 
 
-def leer_cerrar_en_bandeja() -> bool:
+AJUSTES = (
+    ("ocultar_inicio", "Ocultar las ventanas principales al inicio", False),
+    ("minimizar_bandeja", "Minimizar a la bandeja del sistema", True),
+    ("cerrar_bandeja", "Cerrar a la bandeja del sistema", True),
+)
+
+
+def leer_ajustes() -> dict:
+    """Las casillas tal como quedaron la ultima vez."""
+    valores = {nombre: si for nombre, _, si in AJUSTES}
     try:
         for linea in AJUSTES_VENTANA.read_text(encoding="utf-8").splitlines():
-            if "=" in linea:
-                nombre, valor = linea.split("=", 1)
-                if nombre.strip().lower() == "cerrar_bandeja":
-                    return valor.strip() not in ("0", "no", "false")
+            if "=" not in linea:
+                continue
+            nombre, valor = linea.split("=", 1)
+            nombre = nombre.strip().lower()
+            if nombre in valores:
+                valores[nombre] = valor.strip().lower() not in ("0", "no", "false")
     except OSError:
         pass
-    return True
+    return valores
 
 
-def guardar_cerrar_en_bandeja(valor: bool) -> None:
+def guardar_ajuste(nombre: str, valor: bool) -> None:
+    valores = leer_ajustes()
+    valores[nombre] = valor
     try:
-        AJUSTES_VENTANA.write_text(f"cerrar_bandeja={1 if valor else 0}\n", encoding="utf-8")
+        AJUSTES_VENTANA.write_text(
+            "".join(f"{clave}={1 if si else 0}\n" for clave, si in valores.items()),
+            encoding="utf-8",
+        )
     except OSError:
         pass
 PUERTO_BOT = 8777
@@ -203,14 +219,20 @@ class Ventana:
         self.prender(self.boton_actualizar, False)
         self.prender(self.boton_apagar, False)
 
-        self.cerrar_en_bandeja = tk.BooleanVar(value=leer_cerrar_en_bandeja())
-        tk.Checkbutton(
-            botones, text="Cerrar a la bandeja del sistema",
-            variable=self.cerrar_en_bandeja, command=self.guardar_cierre,
-            font=(FUENTE, 8), bg=FONDO, fg=TENUE, selectcolor=PANEL2,
-            activebackground=FONDO, activeforeground=TEXTO, bd=0,
-            highlightthickness=0, cursor="hand2",
-        ).pack(side="right")
+        caja_opciones = tk.Frame(envuelto, bg=PANEL, highlightbackground=BORDE, highlightthickness=1)
+        caja_opciones.pack(fill="x", pady=(0, 14))
+        guardados = leer_ajustes()
+        self.casillas = {}
+        for nombre, texto, si in AJUSTES:
+            variable = tk.BooleanVar(value=guardados[nombre])
+            self.casillas[nombre] = variable
+            tk.Checkbutton(
+                caja_opciones, text=texto, variable=variable,
+                command=lambda n=nombre: self.guardar_ajuste(n),
+                font=(FUENTE, 8), bg=PANEL, fg=TEXTO, selectcolor=PANEL2,
+                activebackground=PANEL, activeforeground=TEXTO, bd=0,
+                highlightthickness=0, cursor="hand2", anchor="w", padx=12, pady=3,
+            ).pack(fill="x")
 
         caja_registro = tk.Frame(envuelto, bg=PANEL, highlightbackground=BORDE, highlightthickness=1)
         caja_registro.pack(fill="both", expand=True)
@@ -263,21 +285,37 @@ class Ventana:
     # ---------- ventana ----------
 
     def al_minimizar(self, evento) -> None:
-        if evento.widget is self.raiz and self.raiz.state() == "iconic":
+        if evento.widget is not self.raiz or self.raiz.state() != "iconic":
+            return
+        if self.casillas["minimizar_bandeja"].get():
             self.raiz.withdraw()
             self.nota.configure(text="Queda en la bandeja, al lado del reloj.")
 
-    def guardar_cierre(self) -> None:
-        guardar_cerrar_en_bandeja(self.cerrar_en_bandeja.get())
-        self.nota.configure(
-            text="Listo: la X ahora esconde en la bandeja."
-            if self.cerrar_en_bandeja.get()
-            else "Listo: la X ahora cierra el panel."
-        )
+    def guardar_ajuste(self, nombre: str) -> None:
+        prendido = self.casillas[nombre].get()
+        guardar_ajuste(nombre, prendido)
+        avisos = {
+            "ocultar_inicio": "Listo: la proxima vez el panel arranca escondido.",
+            "minimizar_bandeja": "Listo: minimizar manda el panel a la bandeja."
+            if prendido
+            else "Listo: minimizar lo deja en la barra de tareas.",
+            "cerrar_bandeja": "Listo: la X esconde en la bandeja."
+            if prendido
+            else "Listo: la X cierra el panel.",
+        }
+        self.nota.configure(text=avisos[nombre])
+
+    def hay_bandeja(self) -> bool:
+        """True si el bot contesta: quiere decir que hay icono al lado del reloj."""
+        try:
+            pedir("/api/estado", espera=1.0)
+            return True
+        except Exception:  # noqa: BLE001
+            return False
 
     def esconder(self) -> None:
         """La X: esconde en la bandeja o cierra, segun el casillero."""
-        if self.cerrar_en_bandeja.get():
+        if self.casillas["cerrar_bandeja"].get():
             self.raiz.withdraw()
             self.nota.configure(text="Sigo en la bandeja, al lado del reloj.")
         else:
@@ -552,6 +590,9 @@ def main() -> None:
     raiz = tk.Tk()
     ventana = Ventana(raiz)
     if ventana.viva():
+        # Escondido al inicio solo si hay bandeja para volver a abrirlo.
+        if leer_ajustes()["ocultar_inicio"] and ventana.hay_bandeja():
+            raiz.withdraw()
         raiz.mainloop()
 
 
