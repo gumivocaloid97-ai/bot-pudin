@@ -17,7 +17,7 @@ CRUDO = f"https://raw.githubusercontent.com/{REPO}/main"
 ARCHIVOS = tuple(dict.fromkeys((
     "bot.py", "musica.py", "niveles.py", "salud.py", "actualizar.py",
     "vigilancia.py", "donaciones.py", "comunidad.py", "tickets.py",
-    "colores.py", "edad.py", "radio.py", "supervisor.py", "inicio.py",
+    "colores.py", "edad.py", "radio.py", "supervisor.py", "candado.py", "inicio.py",
     "Iniciar Oculto.vbs", "Arrancar Bot.bat", "Detener Bot.bat",
     "Ver Registro.bat", "Instalar Inicio Automatico.bat",
     "Quitar Inicio Automatico.bat", "bandeja.py", "icono.png",
