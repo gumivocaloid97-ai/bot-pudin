@@ -97,12 +97,21 @@ def ocupado(puerto: int) -> bool:
         return False
 
 
-def arrancar() -> bool:
-    """Arranca el bot. Devuelve False si ya habia uno (no duplica)."""
+def arrancar(limpiar_apagado: bool = False) -> bool:
+    """Arranca el bot. Devuelve False si ya habia uno (no duplica).
+
+    limpiar_apagado=True solo cuando lo pide una persona (Pudin.bat, el boton
+    Arrancar, Arrancar Bot.bat). El arranque automatico NO tiene que borrar
+    detener.txt: si no, el bot que el usuario apago vuelve solo.
+    """
     if not SUPERVISOR.exists():
         print("  Falta supervisor.py en la carpeta.")
         return False
-    (BASE / "detener.txt").unlink(missing_ok=True)
+    if limpiar_apagado:
+        (BASE / "detener.txt").unlink(missing_ok=True)
+    elif (BASE / "detener.txt").exists():
+        print("  El bot esta apagado a pedido. Prendelo con Pudin.bat o Arrancar Bot.bat.")
+        return False
     if ocupado(47777) or ocupado(47778):
         print("  Ya hay un Bot Pudin andando. No arranco otro.")
         return False
@@ -133,4 +142,5 @@ def estado() -> None:
 
 if __name__ == "__main__":
     orden = sys.argv[1] if len(sys.argv) > 1 else "estado"
-    {"instalar": instalar, "quitar": quitar, "arrancar": arrancar}.get(orden, estado)()
+    {"instalar": instalar, "quitar": quitar,
+     "arrancar": lambda: arrancar(limpiar_apagado=True)}.get(orden, estado)()
