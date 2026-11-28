@@ -102,6 +102,7 @@ def main() -> None:
     (BASE / "arrancando.txt").unlink(missing_ok=True)
 
     fallos = 0
+    rotos = 0
     anotar("arranca el supervisor")
     while True:
         if apagado_pedido():
@@ -143,6 +144,23 @@ def main() -> None:
                 if apagado_pedido() or ocupado(PUERTO_BOT):
                     break
                 time.sleep(1)
+            continue
+
+        if codigo == 1 and segundos < 5:
+            rotos += 1
+        else:
+            rotos = 0
+        if rotos >= 3:
+            (BASE / "problema.txt").write_text(
+                "El bot no arranca: se cierra solo a los pocos segundos.\n"
+                "Mira bot.log y corré Diagnostico.bat.\n"
+                "Suele ser una actualizacion a medias: usá Actualizar.bat\n"
+                "o bajá el zip completo y pegalo encima.\n",
+                encoding="utf-8",
+            )
+            anotar("el bot no arranca (3 intentos seguidos): dejo problema.txt y espero")
+            rotos = 0
+            esperar(ESPERA_CASTIGO)
             continue
 
         fallos = fallos + 1 if segundos < 60 else 0
