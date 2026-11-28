@@ -37,12 +37,19 @@ def _abrir(ruta: Path) -> None:
         log.warning("No pude abrir %s: %s", ruta, error)
 
 
+def _ruta_icono() -> Path:
+    """El icono del servidor si el bot ya lo bajo; si no, el de fabrica."""
+    propio = CARPETA / "icono-servidor.png"
+    return propio if propio.exists() else ICONO
+
+
 def _imagen():
     """El pudin del icono. Si falta el archivo, un cuadrado caramel."""
     from PIL import Image
 
-    if ICONO.exists():
-        return Image.open(ICONO).convert("RGBA")
+    ruta = _ruta_icono()
+    if ruta.exists():
+        return Image.open(ruta).convert("RGBA")
     return Image.new("RGBA", (64, 64), (246, 196, 138, 255))
 
 
@@ -111,8 +118,24 @@ def _panel_en_el_navegador() -> None:
     webbrowser.open("http://127.0.0.1:8777")
 
 
+_ICONO = None
+
+
+def refrescar() -> bool:
+    """Vuelve a leer el icono del disco (por ejemplo, el del servidor)."""
+    if _ICONO is None:
+        return False
+    try:
+        _ICONO.icon = _imagen()
+        return True
+    except Exception as error:  # noqa: BLE001
+        log.warning("No pude refrescar el icono: %s", error)
+        return False
+
+
 def iniciar(cliente) -> bool:
     """Prende el icono. Si algo falla, el bot sigue andando igual."""
+    global _ICONO
     try:
         import pystray
     except Exception as error:  # falta la libreria o no hay escritorio
@@ -164,7 +187,7 @@ def iniciar(cliente) -> bool:
     )
 
     try:
-        icono = pystray.Icon("pudin", _imagen(), "Bot Pudin v2", menu)
+        icono = _ICONO = pystray.Icon("pudin", _imagen(), "Bot Pudin v2", menu)
     except Exception as error:
         log.warning("No pude crear el icono: %s", error)
         return False
