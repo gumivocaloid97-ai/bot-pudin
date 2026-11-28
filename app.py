@@ -395,7 +395,7 @@ class Ventana:
         try:
             import inicio
 
-            arrancado = inicio.arrancar()
+            arrancado = inicio.arrancar(limpiar_apagado=True)
         except Exception as error:  # noqa: BLE001
             self.nota.configure(text=f"No pude arrancarlo: {error}")
             self.boton_arrancar.configure(state="normal")
