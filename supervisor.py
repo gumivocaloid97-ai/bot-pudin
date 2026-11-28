@@ -68,6 +68,18 @@ def reinicio_pedido() -> bool:
     return edad <= VALE_REINICIO
 
 
+CODIGOS = {
+    0: "salio solo",
+    1: "error de Python (mira el final de bot.log)",
+    2: "error de argumentos",
+    -1: "lo mataron (Task Manager / Limpiar / otro programa)",
+    3221225477: "CRASH de una libreria (acceso a memoria invalida)",
+    3221225725: "CRASH por pila llena",
+    3221225786: "lo cerraron con Ctrl+C",
+    3221226505: "CRASH de una libreria (stack buffer overrun)",
+}
+
+
 def apagado_pedido() -> bool:
     return (BASE / "detener.txt").exists()
 
@@ -104,7 +116,8 @@ def main() -> None:
         inicio = time.time()
         codigo = subprocess.call([sys.executable, str(BOT)], cwd=str(BASE))
         segundos = int(time.time() - inicio)
-        anotar(f"el bot termino con codigo {codigo} despues de {segundos}s")
+        motivo = CODIGOS.get(codigo, "sin explicacion conocida")
+        anotar(f"el bot termino con codigo {codigo} ({motivo}) despues de {segundos}s")
 
         if apagado_pedido():
             anotar("apagado a pedido (la nota queda hasta que lo prendan)")
