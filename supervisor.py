@@ -114,7 +114,9 @@ def main() -> None:
             continue
 
         inicio = time.time()
-        codigo = subprocess.call([sys.executable, str(BOT)], cwd=str(BASE))
+        proceso = subprocess.Popen([sys.executable, str(BOT)], cwd=str(BASE))
+        anotar(f"lance el bot con pid {proceso.pid}")
+        codigo = proceso.wait()
         segundos = int(time.time() - inicio)
         motivo = CODIGOS.get(codigo, "sin explicacion conocida")
         anotar(f"el bot termino con codigo {codigo} ({motivo}) despues de {segundos}s")
