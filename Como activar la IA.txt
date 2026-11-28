@@ -15,8 +15,9 @@ COMO ACTIVAR LA IA DE PUDIN
       sk-or-v1...  -> OpenRouter
       sk-...       -> OpenAI
       xai-...      -> xAI (Grok)
-   Si el modelo que pide no esta en tu cuenta, prueba otro solo y lo
-   recuerda en ia_modelo.txt. No hay que configurar nada.
+   Si un modelo no existe o lo dieron de baja, el bot le pregunta al
+   proveedor que modelos hay en tu cuenta y usa uno de esos. Recuerda el
+   que anduvo en ia_modelo.txt. No hay que configurar nada.
 
 3) En la carpeta del bot (la que tiene Pudin.bat y bot.py) crea un archivo
    de texto llamado:
