@@ -311,94 +311,127 @@ class Ventana:
         }
         self.nota.configure(text=avisos[nombre])
 
-    def preparar_bandeja(self) -> None:
-        """Icono propio del panel: aparece solo mientras la ventana esta escondida.
-
-        Asi no depende de que el bot este andando: minimizas y el icono esta.
-        """
-        self.icono_bandeja = None
+    def _anotar_bandeja(self, texto: str) -> None:
+        """Deja rastro de la bandeja: es lo unico que se puede mirar despues."""
+        log.info("[bandeja del panel] %s", texto)
         try:
-            import pystray
+            with (CARPETA / "bandeja-panel.log").open("a", encoding="utf-8") as salida:
+                salida.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {texto}\n")
+        except OSError:
+            pass
+
+    def preparar_bandeja(self) -> None:
+        """Anota si hay con que poner el icono (no lo pone todavia)."""
+        try:
+            import pystray  # noqa: F401
+
+            self._anotar_bandeja("pystray disponible")
         except Exception as error:  # noqa: BLE001
-            self.nota.configure(text=f"Sin icono en la bandeja: {error}")
-            return
+            self._anotar_bandeja(f"pystray NO disponible: {error!r}")
+
+    def tiene_bandeja(self) -> bool:
+        """True si se puede poner un icono para volver a abrir la ventana."""
+        try:
+            import pystray  # noqa: F401
+
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _imagen_bandeja(self):
         try:
             import bandeja as del_bot
 
-            imagen = del_bot._imagen()
+            return del_bot._imagen()
         except Exception:  # noqa: BLE001
             from PIL import Image
 
-            imagen = Image.new("RGBA", (64, 64), (246, 196, 138, 255))
+            return Image.new("RGBA", (64, 64), (246, 196, 138, 255))
+
+    def poner_icono(self) -> bool:
+        """Pone el icono del panel. Se crea de cero cada vez: lo mas confiable."""
+        self.sacar_icono()
+        try:
+            import pystray
+        except Exception as error:  # noqa: BLE001
+            self._anotar_bandeja(f"sin pystray: {error!r}")
+            return False
 
         def accion(funcion):
             def envoltura(icono=None, item=None) -> None:
                 try:
                     funcion()
                 except Exception as error:  # noqa: BLE001
-                    log.warning("Fallo la accion del panel: %s", error)
+                    self._anotar_bandeja(f"fallo una accion del icono: {error!r}")
 
             return envoltura
 
-        menu = pystray.Menu(
-            pystray.MenuItem("Mostrar el panel", accion(lambda: self.raiz.after(0, self.mostrar)), default=True),
-            pystray.MenuItem("Abrir la carpeta", accion(lambda: self.accion("carpeta", "Abrí la carpeta."))),
-            pystray.MenuItem("Abrir el registro", accion(self.ver_registros)),
-            pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Salir del panel", accion(lambda: self.raiz.after(0, self.raiz.destroy))),
-        )
-        def al_arrancar(icono) -> None:
-            try:
-                icono.visible = False
-            except Exception:  # noqa: BLE001
-                pass
+        try:
+            menu = pystray.Menu(
+                pystray.MenuItem(
+                    "Mostrar el panel", accion(lambda: self.raiz.after(0, self.mostrar)), default=True
+                ),
+                pystray.MenuItem("Abrir la carpeta", accion(lambda: self.accion("carpeta", "Abrí la carpeta."))),
+                pystray.MenuItem("Abrir el registro", accion(self.ver_registros)),
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem("Salir del panel", accion(lambda: self.raiz.after(0, self._salir))),
+            )
+            imagen = self._imagen_bandeja()
+        except Exception as error:  # noqa: BLE001
+            self._anotar_bandeja(f"no pude armar el icono: {error!r}")
+            return False
 
         try:
             self.icono_bandeja = pystray.Icon("pudin-panel", imagen, "Panel de Bot Pudin", menu)
             self._hilo_bandeja = threading.Thread(
-                target=self.icono_bandeja.run,
-                kwargs={"setup": al_arrancar},
-                name="bandeja-panel",
-                daemon=True,
+                target=self.icono_bandeja.run, name="bandeja-panel", daemon=True
             )
             self._hilo_bandeja.start()
-            self.raiz.after(800, self.esconder_icono_si_hace_falta)
         except Exception as error:  # noqa: BLE001
+            self._anotar_bandeja(f"no pude arrancar el icono: {error!r}")
             self.icono_bandeja = None
-            self.nota.configure(text=f"Sin icono en la bandeja: {error}")
+            return False
 
-    def tiene_bandeja(self) -> bool:
-        """True si hay icono para volver a abrir la ventana."""
-        return self.icono_bandeja is not None or self.hay_bandeja()
+        self._anotar_bandeja("icono puesto")
+        self.raiz.after(1500, self.revisar_icono)
+        return True
+
+    def revisar_icono(self) -> None:
+        """Si el icono se cayo, devuelve la ventana en vez de dejarte sin nada."""
+        if self.icono_bandeja is None:
+            return
+        hilo = self._hilo_bandeja
+        if hilo is not None and hilo.is_alive():
+            return
+        self._anotar_bandeja("el hilo del icono se murio: devuelvo la ventana")
+        self.sacar_icono()
+        self.mostrar()
+        self.nota.configure(text="El icono de la bandeja se cayó: te dejé la ventana abierta.")
 
     def en_la_bandeja(self, aviso: str) -> None:
-        """Esconde la ventana y prende el icono del panel."""
-        if self.icono_bandeja is not None:
-            try:
-                self.icono_bandeja.visible = True
-            except Exception as error:  # noqa: BLE001
-                log.warning("No pude mostrar el icono: %s", error)
+        """Esconde la ventana, pero solo si el icono quedo puesto de verdad."""
+        if not self.poner_icono():
+            self.nota.configure(text="No pude poner el icono en la bandeja: dejo la ventana abierta.")
+            self.mostrar()
+            return
         self.raiz.withdraw()
         self.nota.configure(text=aviso)
 
-    def esconder_icono_si_hace_falta(self) -> None:
-        """Con la ventana a la vista el icono no tiene por que estar."""
-        if self.icono_bandeja is None or not self.viva():
-            return
-        try:
-            if self.raiz.state() != "withdrawn":
-                self.icono_bandeja.visible = False
-        except Exception:  # noqa: BLE001
-            pass
-
     def sacar_icono(self) -> None:
-        if self.icono_bandeja is None:
+        icono = self.icono_bandeja
+        self.icono_bandeja = None
+        self._hilo_bandeja = None
+        if icono is None:
             return
         try:
-            self.icono_bandeja.stop()
-        except Exception:  # noqa: BLE001
-            pass
-        self.icono_bandeja = None
+            icono.stop()
+            self._anotar_bandeja("icono sacado")
+        except Exception as error:  # noqa: BLE001
+            self._anotar_bandeja(f"no pude sacar el icono: {error!r}")
+
+    def _salir(self) -> None:
+        self.sacar_icono()
+        self.raiz.destroy()
 
     def hay_bandeja(self) -> bool:
         """True si el bot tiene el icono puesto al lado del reloj."""
@@ -416,11 +449,7 @@ class Ventana:
             self.raiz.destroy()
 
     def mostrar(self) -> None:
-        if self.icono_bandeja is not None:
-            try:
-                self.icono_bandeja.visible = False
-            except Exception:  # noqa: BLE001
-                pass
+        self.sacar_icono()
         self.raiz.deiconify()
         self.raiz.state("normal")
         self.raiz.lift()
@@ -461,8 +490,7 @@ class Ventana:
                     if orden == "mostrar":
                         self.mostrar()
                     elif orden == "salir":
-                        self.sacar_icono()
-                        self.raiz.destroy()
+                        self._salir()
                         return
             except queue.Empty:
                 pass
