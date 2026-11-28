@@ -47,6 +47,9 @@ try:
 except ModuleNotFoundError:
     panel = None
 
+SERVIDOR_PRINCIPAL = 1575699459680112721
+ICONO_SERVIDOR = Path(__file__).resolve().parent / "icono-servidor.png"
+
 try:
     import latencia
 except ModuleNotFoundError:
@@ -522,6 +525,8 @@ async def on_ready() -> None:
     musica.anotar_cookies()
     for servidor in client.guilds:
         log.info("Servidor: %s | miembros: %s", servidor.name, servidor.member_count)
+    principal = client.get_guild(SERVIDOR_PRINCIPAL) or (client.guilds[0] if client.guilds else None)
+    await _guardar_icono(principal)
 
     if latencia is not None and not _LATENCIA_LISTA:
         _LATENCIA_LISTA = True
@@ -2258,6 +2263,30 @@ def una_sola_instancia() -> bool:
                 _CANDADO = None
             time.sleep(1)
     return False
+
+
+async def _guardar_icono(servidor) -> bool:
+    """Baja la imagen del servidor y la deja como icono del bot."""
+    if servidor is None or getattr(servidor, "icon", None) is None:
+        return False
+    if ICONO_SERVIDOR.exists() and time.time() - ICONO_SERVIDOR.stat().st_mtime < 86400:
+        return False
+    try:
+        datos = await servidor.icon.replace(size=1024, format="png").read()
+    except Exception as error:  # noqa: BLE001
+        log.warning("No pude bajar el icono del servidor: %s", error)
+        return False
+    if len(datos) < 5000:
+        return False
+    try:
+        ICONO_SERVIDOR.write_bytes(datos)
+    except OSError as error:
+        log.warning("No pude guardar el icono del servidor: %s", error)
+        return False
+    log.info("Use la imagen del servidor %s como icono", servidor.name)
+    if bandeja is not None and hasattr(bandeja, "refrescar"):
+        bandeja.refrescar()
+    return True
 
 
 def _anotar_arranque() -> None:
