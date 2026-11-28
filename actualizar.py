@@ -17,7 +17,7 @@ CRUDO = f"https://raw.githubusercontent.com/{REPO}/main"
 ARCHIVOS = tuple(dict.fromkeys((
     "bot.py", "musica.py", "niveles.py", "salud.py", "actualizar.py",
     "vigilancia.py", "donaciones.py", "comunidad.py", "tickets.py",
-    "colores.py", "edad.py", "radio.py", "supervisor.py", "candado.py", "inicio.py",
+    "colores.py", "edad.py", "radio.py", "supervisor.py", "inicio.py",
     "Iniciar Oculto.vbs", "Arrancar Bot.bat", "Detener Bot.bat",
     "Ver Registro.bat", "Instalar Inicio Automatico.bat",
     "Quitar Inicio Automatico.bat", "bandeja.py", "icono.png",
@@ -25,6 +25,7 @@ ARCHIVOS = tuple(dict.fromkeys((
     "Como activar la IA.txt",
 )))
 ESPERA = 20
+MANIFIESTO = "archivos.txt"
 
 CARPETA = Path(__file__).resolve().parent
 log = logging.getLogger("pudin")
@@ -61,6 +62,41 @@ def _descargar(nombre: str) -> bytes:
         return _bajar(f"{CRUDO}/{ruta}", {})
 
 
+def lista() -> list[str]:
+    """Los archivos a actualizar. Manda el servidor; si no, la lista de fabrica.
+
+    Va al servidor porque la lista de aca adentro es la del dia que se armo el
+    .exe: si agrego un archivo nuevo, esta version no se enteraria.
+    """
+    try:
+        texto = _bajar(f"{CRUDO}/{MANIFIESTO}", {}).decode("utf-8", "replace")
+        nombres = [
+            linea.strip()
+            for linea in texto.splitlines()
+            if linea.strip() and not linea.strip().startswith("#")
+        ]
+        if nombres:
+            return nombres
+    except Exception:
+        pass
+    return list(ARCHIVOS)
+
+
+def asegurar_archivos() -> list[str]:
+    """Baja lo que falte en la carpeta (por ejemplo, una actualizacion a medias)."""
+    faltan = [nombre for nombre in lista() if not (CARPETA / nombre).exists()]
+    if not faltan:
+        return []
+    log.warning("Faltan %s archivo(s), los bajo: %s", len(faltan), ", ".join(faltan))
+    for nombre in faltan:
+        try:
+            datos = _descargar(nombre)
+            (CARPETA / nombre).write_bytes(datos)
+        except Exception as error:  # noqa: BLE001
+            log.error("No pude bajar %s: %r", nombre, error)
+    return faltan
+
+
 def version_local() -> str:
     if VERSION_LOCAL.exists():
         return VERSION_LOCAL.read_text(encoding="utf-8").strip()
@@ -85,7 +121,7 @@ def buscar() -> bool:
 
     print(f"[actualizar] version nueva: {remota} (tenias {local or 'ninguna'})")
     nuevos = {}
-    for nombre in ARCHIVOS:
+    for nombre in lista():
         try:
             datos = _descargar(nombre)
         except Exception as error:
