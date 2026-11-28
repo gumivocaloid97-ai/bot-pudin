@@ -21,7 +21,7 @@ ARCHIVOS = tuple(dict.fromkeys((
     "Iniciar Oculto.vbs", "Arrancar Bot.bat", "Detener Bot.bat",
     "Ver Registro.bat", "Instalar Inicio Automatico.bat",
     "Quitar Inicio Automatico.bat", "bandeja.py", "icono.png",
-    "panel.py", "panel.html", "Panel.bat", "app.py", "pudin.py", "Pudin.bat", "diagnostico.py", "Diagnostico.bat", "limpiar.py", "Limpiar.bat", "latencia.py", "ia.py", "ver_logs.py", "Registro en vivo.bat",
+    "panel.py", "panel.html", "Panel.bat", "app.py", "pudin.py", "Pudin.bat", "diagnostico.py", "Diagnostico.bat", "limpiar.py", "Limpiar.bat", "latencia.py", "ia.py", "ver_logs.py", "Registro en vivo.bat", "Empaquetar registros.bat",
     "Como activar la IA.txt",
 )))
 ESPERA = 20
