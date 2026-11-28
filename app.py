@@ -19,6 +19,14 @@ from pathlib import Path
 
 log = logging.getLogger("pudin")
 
+
+def version_en_disco() -> str:
+    """La version que quedo en la carpeta (el bot la escribe al actualizar)."""
+    try:
+        return (CARPETA / "version.txt").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
 CARPETA = Path(__file__).resolve().parent
 ICONO = CARPETA / "icono.png"
 ICONO_SERVIDOR = CARPETA / "icono-servidor.png"
@@ -113,6 +121,8 @@ class Ventana:
         self.raiz = raiz
         self.icono_bandeja = None
         self._hilo_bandeja = None
+        self.version_arranque = version_en_disco()
+        self._reiniciando = False
         self.ordenes: queue.Queue[str] = queue.Queue()
         self.chips: list[tk.Label] = []
         self.encendido = time.time()
@@ -396,6 +406,23 @@ class Ventana:
         self.raiz.after(1500, self.revisar_icono)
         return True
 
+    def reiniciar_panel(self) -> None:
+        """Quedo con el codigo viejo en memoria: lo reemplazo por el de la carpeta."""
+        self._reiniciando = True
+        self.nota.configure(text="Hay una versión nueva del panel: reiniciando…")
+        self._anotar_bandeja(f"version nueva ({version_en_disco()}): reinicio el panel")
+        self.sacar_icono()
+        self.raiz.after(400, self._execv_panel)
+
+    def _execv_panel(self) -> None:
+        os.environ["PUDIN_PANEL_NUEVO"] = "1"
+        try:
+            os.execv(sys.executable, [sys.executable, str(CARPETA / "app.py")])
+        except Exception as error:  # noqa: BLE001
+            self._anotar_bandeja(f"no pude reiniciar el panel: {error!r}")
+            self._reiniciando = False
+            self.nota.configure(text="Cerrá el panel y abrí Pudin.bat para tomar la versión nueva.")
+
     def revisar_icono(self) -> None:
         """Si el icono se cayo, devuelve la ventana en vez de dejarte sin nada."""
         if self.icono_bandeja is None:
@@ -457,16 +484,27 @@ class Ventana:
 
     def escuchar(self) -> None:
         """Una sola ventana: si ya hay otra, le pide que se muestre."""
-        try:
-            servidor = socket.socket()
-            servidor.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            servidor.bind(("127.0.0.1", PUERTO_VENTANA))
-            servidor.listen(4)
-        except OSError:
+        # Al reiniciarse solo, la ventana vieja tarda un instante en soltar el
+        # puerto: espero, en vez de creer que hay otra ventana abierta.
+        intentos = 30 if os.environ.get("PUDIN_PANEL_NUEVO") else 1
+        servidor = None
+        for _ in range(intentos):
+            try:
+                servidor = socket.socket()
+                servidor.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                servidor.bind(("127.0.0.1", PUERTO_VENTANA))
+                servidor.listen(4)
+                break
+            except OSError:
+                if servidor is not None:
+                    servidor.close()
+                servidor = None
+                time.sleep(0.2)
+
+        if servidor is None:
             if avisar_ventana("mostrar"):
                 self.raiz.destroy()
                 return
-            servidor = None
 
         def atender() -> None:
             if servidor is None:
@@ -631,6 +669,10 @@ class Ventana:
             return
 
         self.version.configure(text="v" + str(datos.get("version", "—")))
+        en_disco = version_en_disco()
+        if not self._reiniciando and en_disco and en_disco != self.version_arranque:
+            self.reiniciar_panel()
+            return
         self.prender(self.boton_arrancar, False)
         self.prender(self.boton_reiniciar, True)
         self.prender(self.boton_actualizar, True)
