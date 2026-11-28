@@ -18,6 +18,13 @@ import os
 import random
 from pathlib import Path
 
+import candado
+
+if __name__ == "__main__" and not candado.tomar():
+    print("  Ya hay otro Bot Pudin corriendo en esta PC.")
+    print("  No arranco una segunda copia. Codigo 9 para el supervisor.")
+    raise SystemExit(9)
+
 import discord
 from discord import app_commands
 from discord.ext import tasks
@@ -2251,25 +2258,6 @@ if edad is not None:
 _CANDADO = None
 
 
-def una_sola_instancia() -> bool:
-    """Dos copias del bot con el mismo token rompen los comandos."""
-    global _CANDADO
-    import socket
-
-    for intento in range(5):
-        try:
-            _CANDADO = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            _CANDADO.bind(("127.0.0.1", 47777))
-            _CANDADO.listen(1)
-            return True
-        except OSError:
-            if _CANDADO is not None:
-                _CANDADO.close()
-                _CANDADO = None
-            time.sleep(1)
-    return False
-
-
 def _ps(orden: str) -> str:
     """Corre PowerShell sin abrir ninguna ventana y devuelve la salida."""
     extra = {"creationflags": 0x08000000} if sys.platform == "win32" else {}  # CREATE_NO_WINDOW
@@ -2453,12 +2441,11 @@ if __name__ == "__main__":
         print("  Para prenderlo: Pudin.bat (o Arrancar Bot.bat).")
         raise SystemExit(0)
 
-    if not una_sola_instancia():
+    if not candado.tiene():
         log.error("Ya hay otro Bot Pudin corriendo en esta PC. No arranco una segunda copia.")
         print("  Ya hay otro Bot Pudin corriendo.")
         print("  Cerra las copias con Limpiar.bat y volve a intentar.")
-        time.sleep(8)
-        raise SystemExit(0)
+        raise SystemExit(9)
     _desalojar_copias()
     actualizar.asegurar_paquetes()
     actualizar.asegurar_tkinter()
