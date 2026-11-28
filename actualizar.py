@@ -22,7 +22,7 @@ ARCHIVOS = tuple(dict.fromkeys((
     "Ver Registro.bat", "Instalar Inicio Automatico.bat",
     "Quitar Inicio Automatico.bat", "bandeja.py", "icono.png",
     "panel.py", "panel.html", "Panel.bat", "app.py", "pudin.py", "Pudin.bat", "diagnostico.py", "Diagnostico.bat", "limpiar.py", "Limpiar.bat", "latencia.py", "ia.py", "ver_logs.py", "Registro en vivo.bat", "Empaquetar registros.bat", "empaquetar_registros.py",
-    "Como activar la IA.txt",
+    "Como activar la IA.txt", "archivos.txt",
 )))
 ESPERA = 20
 MANIFIESTO = "archivos.txt"
@@ -95,6 +95,41 @@ def asegurar_archivos() -> list[str]:
         except Exception as error:  # noqa: BLE001
             log.error("No pude bajar %s: %r", nombre, error)
     return faltan
+
+
+def forzar() -> int:
+    """Baja todos los archivos de la lista, sirva o no una version nueva.
+
+    Es la ruta de rescate: cuando el bot no arranca, esto lo deja como nuevo.
+    """
+    nombres = lista()
+    print(f"  Archivos a bajar: {len(nombres)}")
+    fallos = 0
+    for nombre in nombres:
+        try:
+            datos = _descargar(nombre)
+        except Exception as error:  # noqa: BLE001
+            print(f"  FALLO {nombre}: {error!r}")
+            fallos += 1
+            continue
+        if nombre.endswith(".py"):
+            try:
+                compile(datos, nombre, "exec")
+            except SyntaxError as error:
+                print(f"  {nombre} vino roto ({error}), no lo toco")
+                fallos += 1
+                continue
+        try:
+            (CARPETA / nombre).write_bytes(datos)
+        except OSError as error:
+            print(f"  FALLO al escribir {nombre}: {error!r}")
+            fallos += 1
+    try:
+        (CARPETA / "version.txt").write_bytes(_descargar("version.txt"))
+    except Exception:  # noqa: BLE001
+        fallos += 1
+    print(f"  Termine. Fallos: {fallos}")
+    return 1 if fallos else 0
 
 
 def version_local() -> str:
@@ -290,3 +325,7 @@ def asegurar_tkinter() -> bool:
             temporal.unlink()
         except OSError:
             pass
+
+
+if __name__ == "__main__":
+    raise SystemExit(forzar())
