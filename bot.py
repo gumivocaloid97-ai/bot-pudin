@@ -2142,7 +2142,8 @@ async def comando_ia(interaction: discord.Interaction, pregunta: str) -> None:
     await interaction.followup.send(
         respuesta[:1900], allowed_mentions=discord.AllowedMentions.none()
     )
-    if not ia.configurada():
+    problemas = ("No pude usar la IA", "La clave de la IA", "La IA devolvió", "No pude hablar con la IA")
+    if not ia.configurada() or respuesta.startswith(problemas):
         await interaction.followup.send(ia.diagnostico(), ephemeral=True)
 
 
