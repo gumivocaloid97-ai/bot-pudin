@@ -20,6 +20,7 @@ import aiohttp
 CARPETA = Path(__file__).resolve().parent
 ARCHIVO_CLAVE = CARPETA / "ia_clave.txt"
 ARCHIVO_AJUSTES = CARPETA / "ia.txt"
+ARCHIVO_MODELO = CARPETA / "ia_modelo.txt"
 
 PROVEEDORES = {
     "groq": ("https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile"),
@@ -33,7 +34,33 @@ PROVEEDORES = {
         "gemini-2.0-flash",
     ),
     "ollama": ("http://127.0.0.1:11434/v1/chat/completions", "llama3.2"),
+    "xai": ("https://api.x.ai/v1/chat/completions", "grok-3-mini"),
 }
+
+# Si el modelo no existe con esa clave, prueba el siguiente de la lista.
+MODELOS = {
+    "groq": ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "llama3-70b-8192", "gemma2-9b-it"],
+    "openai": ["gpt-4o-mini", "gpt-4.1-mini", "gpt-3.5-turbo"],
+    "openrouter": [
+        "meta-llama/llama-3.3-70b-instruct:free",
+        "google/gemini-2.0-flash-exp:free",
+        "deepseek/deepseek-chat-v3-0324:free",
+        "meta-llama/llama-3.1-8b-instruct:free",
+    ],
+    "gemini": ["gemini-2.0-flash", "gemini-1.5-flash", "gemini-1.5-flash-8b"],
+    "ollama": ["llama3.2", "llama3.1", "llama3", "mistral"],
+    "xai": ["grok-3-mini", "grok-2-1212"],
+}
+
+# Como empieza cada clave, para adivinar el proveedor solo.
+PREFIJOS = (
+    ("gsk_", "groq"),
+    ("sk-or-v1", "openrouter"),
+    ("AIza", "gemini"),
+    ("xai-", "xai"),
+    ("sk-proj-", "openai"),
+    ("sk-", "openai"),
+)
 
 PERSONALIDAD = (
     "Sos Pudin, el bot de la comunidad de Discord 'Pudines', de gente que habla "
@@ -139,7 +166,13 @@ def clave() -> str:
 def diagnostico() -> str:
     """Explica donde busco la clave, para cuando no la encuentra."""
     if configurada():
-        return f"Clave leida de {_usado}. {resumen()}"
+        lineas = [
+            f"Clave leida de {_usado}.",
+            f"Proveedor: {proveedor()} | Modelo: {modelo()}",
+            f"Modelos de respaldo: {', '.join(modelos()[1:3]) or 'ninguno'}",
+            "Si un modelo no existe, lo cambio solo y lo recuerdo en ia_modelo.txt.",
+        ]
+        return "\n".join(lineas)
     lineas = [
         f"Busque la clave en esta carpeta: {CARPETA}",
     ]
@@ -166,13 +199,47 @@ def ajustes() -> dict[str, str]:
     return datos
 
 
+def _modelo_guardado(prov: str) -> str:
+    """El modelo que funciono la ultima vez, si fue para este proveedor."""
+    texto = _texto(ARCHIVO_MODELO).strip()
+    if "|" not in texto:
+        return ""
+    cual, nombre = texto.split("|", 1)
+    return nombre.strip() if cual.strip() == prov else ""
+
+
+def _guardar_modelo(prov: str, nombre: str) -> None:
+    try:
+        ARCHIVO_MODELO.write_text(f"{prov}|{nombre}", encoding="utf-8")
+    except OSError:
+        pass
+
+
 def proveedor() -> str:
-    elegido = ajustes().get("proveedor", "groq").lower()
-    return elegido if elegido in PROVEEDORES else "groq"
+    """El de ia.txt, o el que se adivina por como empieza la clave."""
+    elegido = ajustes().get("proveedor", "").strip().lower()
+    if elegido in PROVEEDORES:
+        return elegido
+    llave = clave()
+    for prefijo, nombre in PREFIJOS:
+        if llave.startswith(prefijo):
+            return nombre
+    return "groq"
+
+
+def modelos() -> list[str]:
+    """En orden: el de ia.txt, el que anduvo, y los de fabrica."""
+    prov = proveedor()
+    lista: list[str] = []
+    for nombre in (ajustes().get("modelo"), _modelo_guardado(prov),
+                   *MODELOS.get(prov, ()), PROVEEDORES[prov][1]):
+        if nombre and nombre not in lista:
+            lista.append(nombre)
+    return lista
 
 
 def modelo() -> str:
-    return ajustes().get("modelo") or PROVEEDORES[proveedor()][1]
+    return modelos()[0]
 
 
 def direccion() -> str:
@@ -252,6 +319,49 @@ def respuesta_simple(pregunta: str) -> str:
     )
 
 
+async def _consultar(nombre_modelo: str, mensajes: list[dict]) -> tuple[str, str]:
+    """Un pedido a la IA. Devuelve (resultado, texto).
+
+    resultado: ok | clave | saturada | modelo | error | red | rara
+    """
+    cuerpo = {
+        "model": nombre_modelo,
+        "messages": mensajes,
+        "temperature": 0.8,
+        "max_tokens": 400,
+    }
+    cabeceras = {
+        "Authorization": f"Bearer {clave()}",
+        "Content-Type": "application/json",
+        "User-Agent": "BotPudin",
+    }
+    try:
+        espera = aiohttp.ClientTimeout(total=ESPERA)
+        async with aiohttp.ClientSession(timeout=espera) as sesion:
+            async with sesion.post(direccion(), json=cuerpo, headers=cabeceras) as r:
+                if r.status == 429:
+                    return "saturada", ""
+                if r.status in (401, 403):
+                    return "clave", ""
+                if r.status >= 400:
+                    texto = (await r.text())[:200].replace("\n", " ")
+                    if r.status in (400, 404) and "model" in texto.lower():
+                        return "modelo", texto
+                    return "error", texto
+                datos = await r.json()
+    except asyncio.TimeoutError:
+        return "red", "tardo demasiado"
+    except (aiohttp.ClientError, OSError):
+        return "red", "sin internet"
+    except ValueError:
+        return "rara", "respuesta invalida"
+
+    try:
+        return "ok", (datos["choices"][0]["message"]["content"] or "").strip()
+    except (KeyError, IndexError, TypeError):
+        return "rara", "sin texto"
+
+
 async def responder(pregunta: str, canal: int = 0) -> str:
     """Contesta la pregunta. Si hay IA, la usa; si no, cae en lo basico."""
     pregunta = (pregunta or "").strip()[:1500]
@@ -269,40 +379,31 @@ async def responder(pregunta: str, canal: int = 0) -> str:
         mensajes.extend(_historial.get(canal, []))
     mensajes.append({"role": "user", "content": pregunta})
 
-    cuerpo = {
-        "model": modelo(),
-        "messages": mensajes,
-        "temperature": 0.8,
-        "max_tokens": 400,
-    }
-    cabeceras = {
-        "Authorization": f"Bearer {clave()}",
-        "Content-Type": "application/json",
-        "User-Agent": "BotPudin",
-    }
-    try:
-        espera = aiohttp.ClientTimeout(total=ESPERA)
-        async with aiohttp.ClientSession(timeout=espera) as sesion:
-            async with sesion.post(direccion(), json=cuerpo, headers=cabeceras) as r:
-                if r.status == 429:
-                    return "La IA está saturada ahora. Probá en un rato."
-                if r.status in (401, 403):
-                    return "La clave de la IA no sirve. Revisá ia_clave.txt."
-                if r.status >= 400:
-                    texto = (await r.text())[:120].replace("\n", " ")
-                    return f"La IA devolvió un error ({r.status}). {texto}"
-                datos = await r.json()
-    except asyncio.TimeoutError:
-        return "La IA tardó demasiado. Probá de nuevo."
-    except (aiohttp.ClientError, OSError):
-        return "No pude hablar con la IA (¿sin internet?)."
-    except ValueError:
-        return "La IA contestó algo raro. Probá de nuevo."
-
-    try:
-        respuesta = (datos["choices"][0]["message"]["content"] or "").strip()
-    except (KeyError, IndexError, TypeError):
-        return "La IA no devolvió texto. Probá de nuevo."
+    ultimo = ""
+    respuesta = ""
+    for nombre in modelos():
+        resultado, detalle = await _consultar(nombre, mensajes)
+        if resultado == "ok":
+            respuesta = detalle
+            if nombre != modelo():
+                _guardar_modelo(proveedor(), nombre)
+            break
+        if resultado == "clave":
+            return "La clave de la IA no sirve. Revisá ia_clave.txt."
+        if resultado == "saturada":
+            return "La IA está saturada ahora. Probá en un rato."
+        if resultado == "red":
+            return "No pude hablar con la IA (¿sin internet?)."
+        if resultado == "rara":
+            return "La IA contestó algo raro. Probá de nuevo."
+        ultimo = detalle
+    else:
+        return (
+            "No pude usar la IA con esa clave.\n"
+            f"Último error: {ultimo}\n"
+            "La clave tiene que ser del proveedor que corresponde: "
+            "gsk_ = Groq, AIza = Gemini, sk-or-v1 = OpenRouter, sk- = OpenAI."
+        )
 
     if not respuesta:
         return "La IA no dijo nada. Probá con otra pregunta."
