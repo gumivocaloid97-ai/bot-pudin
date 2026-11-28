@@ -81,8 +81,13 @@ def main() -> None:
     except Exception:
         anotar(traceback.format_exc())
 
-    if bot_anda():
+    apagado = (CARPETA / "detener.txt").exists()
+    if apagado:
+        anotar("el bot esta apagado a pedido: abro la ventana y no lo prendo")
+    elif bot_anda():
         anotar("el bot ya estaba andando")
+    elif apagado:
+        pass
     elif puerto_abierto(47777) or puerto_abierto(47778):
         anotar("el bot esta levantando, no arranco otro")
         os.environ["PUDIN_ARRANCANDO"] = "1"
