@@ -2473,4 +2473,8 @@ if __name__ == "__main__":
     if actualizar.buscar():
         actualizar.reiniciar()
     salud.iniciar()
-    client.run(leer_token(), log_handler=None)
+    try:
+        client.run(leer_token(), log_handler=None)
+    finally:
+        if bandeja is not None:
+            bandeja.parar()
