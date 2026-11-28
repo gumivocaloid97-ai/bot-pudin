@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import queue
 import socket
@@ -15,6 +16,8 @@ import tkinter as tk
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+log = logging.getLogger("pudin")
 
 CARPETA = Path(__file__).resolve().parent
 ICONO = CARPETA / "icono.png"
@@ -108,6 +111,8 @@ def avisar_ventana(orden: str) -> bool:
 class Ventana:
     def __init__(self, raiz: tk.Tk) -> None:
         self.raiz = raiz
+        self.icono_bandeja = None
+        self._hilo_bandeja = None
         self.ordenes: queue.Queue[str] = queue.Queue()
         self.chips: list[tk.Label] = []
         self.encendido = time.time()
@@ -287,12 +292,10 @@ class Ventana:
     def al_minimizar(self, evento) -> None:
         if evento.widget is not self.raiz or self.raiz.state() != "iconic":
             return
-        if self.casillas["minimizar_bandeja"].get():
-            if self.hay_bandeja():
-                self.raiz.withdraw()
-                self.nota.configure(text="Queda en la bandeja, al lado del reloj.")
-            else:
-                self.nota.configure(text="El bot no tiene icono en la bandeja: lo dejo en la barra.")
+        if self.casillas["minimizar_bandeja"].get() and self.tiene_bandeja():
+            self.en_la_bandeja("Queda en la bandeja, al lado del reloj.")
+        else:
+            self.nota.configure(text="Lo dejo en la barra de tareas (no hay icono de bandeja).")
 
     def guardar_ajuste(self, nombre: str) -> None:
         prendido = self.casillas[nombre].get()
@@ -308,6 +311,95 @@ class Ventana:
         }
         self.nota.configure(text=avisos[nombre])
 
+    def preparar_bandeja(self) -> None:
+        """Icono propio del panel: aparece solo mientras la ventana esta escondida.
+
+        Asi no depende de que el bot este andando: minimizas y el icono esta.
+        """
+        self.icono_bandeja = None
+        try:
+            import pystray
+        except Exception as error:  # noqa: BLE001
+            self.nota.configure(text=f"Sin icono en la bandeja: {error}")
+            return
+        try:
+            import bandeja as del_bot
+
+            imagen = del_bot._imagen()
+        except Exception:  # noqa: BLE001
+            from PIL import Image
+
+            imagen = Image.new("RGBA", (64, 64), (246, 196, 138, 255))
+
+        def accion(funcion):
+            def envoltura(icono=None, item=None) -> None:
+                try:
+                    funcion()
+                except Exception as error:  # noqa: BLE001
+                    log.warning("Fallo la accion del panel: %s", error)
+
+            return envoltura
+
+        menu = pystray.Menu(
+            pystray.MenuItem("Mostrar el panel", accion(lambda: self.raiz.after(0, self.mostrar)), default=True),
+            pystray.MenuItem("Abrir la carpeta", accion(lambda: self.accion("carpeta", "Abrí la carpeta."))),
+            pystray.MenuItem("Abrir el registro", accion(self.ver_registros)),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("Salir del panel", accion(lambda: self.raiz.after(0, self.raiz.destroy))),
+        )
+        def al_arrancar(icono) -> None:
+            try:
+                icono.visible = False
+            except Exception:  # noqa: BLE001
+                pass
+
+        try:
+            self.icono_bandeja = pystray.Icon("pudin-panel", imagen, "Panel de Bot Pudin", menu)
+            self._hilo_bandeja = threading.Thread(
+                target=self.icono_bandeja.run,
+                kwargs={"setup": al_arrancar},
+                name="bandeja-panel",
+                daemon=True,
+            )
+            self._hilo_bandeja.start()
+            self.raiz.after(800, self.esconder_icono_si_hace_falta)
+        except Exception as error:  # noqa: BLE001
+            self.icono_bandeja = None
+            self.nota.configure(text=f"Sin icono en la bandeja: {error}")
+
+    def tiene_bandeja(self) -> bool:
+        """True si hay icono para volver a abrir la ventana."""
+        return self.icono_bandeja is not None or self.hay_bandeja()
+
+    def en_la_bandeja(self, aviso: str) -> None:
+        """Esconde la ventana y prende el icono del panel."""
+        if self.icono_bandeja is not None:
+            try:
+                self.icono_bandeja.visible = True
+            except Exception as error:  # noqa: BLE001
+                log.warning("No pude mostrar el icono: %s", error)
+        self.raiz.withdraw()
+        self.nota.configure(text=aviso)
+
+    def esconder_icono_si_hace_falta(self) -> None:
+        """Con la ventana a la vista el icono no tiene por que estar."""
+        if self.icono_bandeja is None or not self.viva():
+            return
+        try:
+            if self.raiz.state() != "withdrawn":
+                self.icono_bandeja.visible = False
+        except Exception:  # noqa: BLE001
+            pass
+
+    def sacar_icono(self) -> None:
+        if self.icono_bandeja is None:
+            return
+        try:
+            self.icono_bandeja.stop()
+        except Exception:  # noqa: BLE001
+            pass
+        self.icono_bandeja = None
+
     def hay_bandeja(self) -> bool:
         """True si el bot tiene el icono puesto al lado del reloj."""
         try:
@@ -318,12 +410,17 @@ class Ventana:
     def esconder(self) -> None:
         """La X: esconde en la bandeja o cierra, segun el casillero."""
         if self.casillas["cerrar_bandeja"].get():
-            self.raiz.withdraw()
-            self.nota.configure(text="Sigo en la bandeja, al lado del reloj.")
+            self.en_la_bandeja("Sigo en la bandeja, al lado del reloj.")
         else:
+            self.sacar_icono()
             self.raiz.destroy()
 
     def mostrar(self) -> None:
+        if self.icono_bandeja is not None:
+            try:
+                self.icono_bandeja.visible = False
+            except Exception:  # noqa: BLE001
+                pass
         self.raiz.deiconify()
         self.raiz.state("normal")
         self.raiz.lift()
@@ -364,6 +461,7 @@ class Ventana:
                     if orden == "mostrar":
                         self.mostrar()
                     elif orden == "salir":
+                        self.sacar_icono()
                         self.raiz.destroy()
                         return
             except queue.Empty:
@@ -593,8 +691,9 @@ def main() -> None:
     ventana = Ventana(raiz)
     if ventana.viva():
         # Escondido al inicio solo si hay bandeja para volver a abrirlo.
-        if leer_ajustes()["ocultar_inicio"] and ventana.hay_bandeja():
-            raiz.withdraw()
+        ventana.preparar_bandeja()
+        if leer_ajustes()["ocultar_inicio"] and ventana.tiene_bandeja():
+            ventana.en_la_bandeja("Arrancó escondido: está en la bandeja.")
         raiz.mainloop()
 
 
