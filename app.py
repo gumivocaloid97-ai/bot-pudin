@@ -18,6 +18,32 @@ from pathlib import Path
 
 CARPETA = Path(__file__).resolve().parent
 ICONO = CARPETA / "icono.png"
+ICONO_SERVIDOR = CARPETA / "icono-servidor.png"
+AJUSTES_VENTANA = CARPETA / "ventana.txt"
+
+
+def icono() -> Path:
+    """La imagen del servidor si el bot ya la bajo; si no, la de fabrica."""
+    return ICONO_SERVIDOR if ICONO_SERVIDOR.exists() else ICONO
+
+
+def leer_cerrar_en_bandeja() -> bool:
+    try:
+        for linea in AJUSTES_VENTANA.read_text(encoding="utf-8").splitlines():
+            if "=" in linea:
+                nombre, valor = linea.split("=", 1)
+                if nombre.strip().lower() == "cerrar_bandeja":
+                    return valor.strip() not in ("0", "no", "false")
+    except OSError:
+        pass
+    return True
+
+
+def guardar_cerrar_en_bandeja(valor: bool) -> None:
+    try:
+        AJUSTES_VENTANA.write_text(f"cerrar_bandeja={1 if valor else 0}\n", encoding="utf-8")
+    except OSError:
+        pass
 PUERTO_BOT = 8777
 PUERTO_VENTANA = 8778
 PUERTO_REGISTROS = 8788
@@ -96,9 +122,9 @@ class Ventana:
         raiz.geometry("1060x780")
         raiz.minsize(900, 600)
         raiz.configure(bg=FONDO)
-        if ICONO.exists():
+        if icono().exists():
             try:
-                raiz.iconphoto(True, tk.PhotoImage(file=str(ICONO)))
+                raiz.iconphoto(True, tk.PhotoImage(file=str(icono())))
             except tk.TclError:
                 pass
 
@@ -111,11 +137,11 @@ class Ventana:
         cabecera = tk.Frame(envuelto, bg=FONDO)
         cabecera.pack(fill="x", pady=(0, 16))
 
-        if ICONO.exists():
+        if icono().exists():
             try:
                 from tkinter import PhotoImage
 
-                self.logo = PhotoImage(file=str(ICONO))
+                self.logo = PhotoImage(file=str(icono()))
                 self.logo = self.logo.subsample(max(1, self.logo.width() // 44))
                 tk.Label(cabecera, image=self.logo, bg=FONDO).pack(side="left", padx=(0, 4))
             except tk.TclError:
@@ -171,6 +197,15 @@ class Ventana:
         self.boton(botones, "Registros", self.ver_registros)
         self.boton(botones, "Apagar", self.apagar, peligro=True)
 
+        self.cerrar_en_bandeja = tk.BooleanVar(value=leer_cerrar_en_bandeja())
+        tk.Checkbutton(
+            botones, text="Cerrar a la bandeja del sistema",
+            variable=self.cerrar_en_bandeja, command=self.guardar_cierre,
+            font=(FUENTE, 8), bg=FONDO, fg=TENUE, selectcolor=PANEL2,
+            activebackground=FONDO, activeforeground=TEXTO, bd=0,
+            highlightthickness=0, cursor="hand2",
+        ).pack(side="right")
+
         caja_registro = tk.Frame(envuelto, bg=PANEL, highlightbackground=BORDE, highlightthickness=1)
         caja_registro.pack(fill="both", expand=True)
         barra = tk.Frame(caja_registro, bg=PANEL, pady=8, padx=14)
@@ -216,9 +251,21 @@ class Ventana:
             self.raiz.withdraw()
             self.nota.configure(text="Queda en la bandeja, al lado del reloj.")
 
+    def guardar_cierre(self) -> None:
+        guardar_cerrar_en_bandeja(self.cerrar_en_bandeja.get())
+        self.nota.configure(
+            text="Listo: la X ahora esconde en la bandeja."
+            if self.cerrar_en_bandeja.get()
+            else "Listo: la X ahora cierra el panel."
+        )
+
     def esconder(self) -> None:
-        self.raiz.withdraw()
-        self.nota.configure(text="Queda en la bandeja, al lado del reloj.")
+        """La X: esconde en la bandeja o cierra, segun el casillero."""
+        if self.cerrar_en_bandeja.get():
+            self.raiz.withdraw()
+            self.nota.configure(text="Sigo en la bandeja, al lado del reloj.")
+        else:
+            self.raiz.destroy()
 
     def mostrar(self) -> None:
         self.raiz.deiconify()
