@@ -82,6 +82,15 @@ def main() -> None:
     anotar("  Si la libreria esta OK y no ves el icono, puede estar en la flechita ^ de la barra.")
 
     anotar("")
+    anotar("--- ultimos arranques (quien levanto cada copia) ---")
+    arranques = CARPETA / "arranques.txt"
+    if arranques.exists():
+        for linea in arranques.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-10:]:
+            anotar(f"  {linea}")
+    else:
+        anotar("  sin registro todavia")
+
+    anotar("")
     anotar("--- ultimo crasheo (si hubo) ---")
     crasheo = CARPETA / "crasheo.txt"
     if crasheo.exists():
