@@ -59,7 +59,7 @@ def main() -> None:
     cerrar_copias()
     cerrar_por_puerto()
 
-    for basura in ("detener.txt", "reinicio.txt", "arrancando.txt", "ia_modelo.txt"):
+    for basura in ("detener.txt", "reinicio.txt", "arrancando.txt", "ia_modelo.txt", "bandeja.txt"):
         ruta = BASE / basura
         if ruta.exists():
             try:
