@@ -1318,7 +1318,6 @@ async def comando_donadores(interaction: discord.Interaction) -> None:
     for user_id, vence_en, _ in filas:
         dias = donaciones.dias_restantes(vence_en)
         pagos = donaciones.pagos_de(db_donadores, interaction.guild.id, user_id)
-        total = sum(pago[0] for pago in pagos)
         veces = len(pagos)
         racha = donaciones.racha(db_donadores, interaction.guild.id, user_id)
         tope = colores.DIAS_DORADO if colores else 150
