@@ -165,6 +165,11 @@ except ModuleNotFoundError:
     edad = None
 
 try:
+    import cocinado
+except ModuleNotFoundError:
+    cocinado = None
+
+try:
     import radio
 except ModuleNotFoundError:
     radio = None
@@ -242,6 +247,11 @@ intents.messages = True
 intents.message_content = True
 intents.voice_states = True
 intents.bans = True
+# Sin Presence Intent Discord informa a todos como desconectados y el rol de
+# "Cocinado Pudines" terminaria puesto en todo el servidor.
+if os.environ.get("PUDIN_SIN_PRESENCIAS") != "1":
+    intents.presences = True
+_HAY_PRESENCIAS = bool(intents.presences)
 
 client = discord.Client(intents=intents)
 tree = app_commands.CommandTree(client)
@@ -837,6 +847,7 @@ async def on_ready() -> None:
             log.warning("Seguridad: %s", aviso)
     await _publicar_guias_iniciales()
     await _refrescar_guias()
+    await _cocinado_pasar_lista()
     if antibot is not None:
         antibot.sembrar(client.user.id, client.user.name)
         # Solo Pudines: La Secta del Vicio no se toca salvo pedido explicito.
@@ -875,6 +886,7 @@ async def on_ready() -> None:
             reproductores=reproductores,
             publicar_guias=_publicar_guia_pedida,
             acomodar_edades=_acomodar_edades_pedido,
+            cocinado=_cocinado_pedido,
         )
         if not _PANEL_LISTO:
             # pasa al reiniciar: la copia vieja todavia tiene el puerto tomado
@@ -1173,6 +1185,19 @@ async def revisar_cuenta(member: discord.Member) -> bool:
         0xE67E22,
     )
     return False
+
+
+@client.event
+async def on_presence_update(antes: discord.Member, despues: discord.Member) -> None:
+    """Mantiene al dia el rol de los desconectados."""
+    if cocinado is None or not _HAY_PRESENCIAS:
+        return
+    if antes.status == despues.status:
+        return
+    try:
+        await cocinado.actualizar_uno(despues)
+    except Exception as error:  # noqa: BLE001
+        log.warning("No pude actualizar Cocinado Pudines de %s: %s", despues, error)
 
 
 @client.event
@@ -2186,6 +2211,47 @@ async def _publicar_en(cual: str, canal) -> "discord.Message | None":
     mensaje = await canal.send(embeds=embeds)
     guia.recordar(cual, canal.id, mensaje.id)
     return mensaje
+
+
+def _gremio_principal():
+    return client.get_guild(SERVIDOR_PRINCIPAL) or (client.guilds[0] if client.guilds else None)
+
+
+async def _cocinado_pasar_lista() -> None:
+    """Deja el rol de desconectados como corresponde al arrancar."""
+    if cocinado is None:
+        return
+    if not _HAY_PRESENCIAS:
+        log.info("Cocinado Pudines apagado: falta Presence Intent en el portal")
+        return
+    gremio = _gremio_principal()
+    if gremio is None:
+        return
+    try:
+        await cocinado.pasar_lista(gremio)
+    except Exception as error:  # noqa: BLE001
+        log.warning("No pude pasar lista de Cocinado Pudines: %s", error)
+
+
+async def _cocinado_pedido(verbo: str) -> str:
+    """Consola del panel: 'cocinado' pasa lista, 'cocinado quitar' saca el rol."""
+    if cocinado is None:
+        return "Falta cocinado.py."
+    if not _HAY_PRESENCIAS:
+        return (
+            "Falta el Presence Intent: portal de Discord, Bot, Privileged Gateway "
+            "Intents, tildá Presence Intent, guardá y reiniciá el bot."
+        )
+    gremio = _gremio_principal()
+    if gremio is None:
+        return "No estoy en ningun servidor."
+    if verbo == "quitar":
+        cuantos = await cocinado.limpiar(gremio)
+        return f"Le saque el rol a {cuantos}."
+    datos = await cocinado.pasar_lista(gremio)
+    if "error" in datos:
+        return str(datos["error"])
+    return f"{datos['rol']}: {datos['puestos']} puestos, {datos['sacados']} sacados"
 
 
 async def _acomodar_edades_pedido() -> str:
@@ -3309,6 +3375,13 @@ if __name__ == "__main__":
     salud.iniciar()
     try:
         client.run(leer_token(), log_handler=None)
+    except discord.PrivilegedIntentsRequired:
+        log.warning(
+            "El portal de Discord no tiene habilitado Presence Intent: arranco sin el "
+            "y dejo apagado el rol de los desconectados"
+        )
+        os.environ["PUDIN_SIN_PRESENCIAS"] = "1"
+        actualizar.reiniciar()
     finally:
         if bandeja is not None:
             bandeja.parar()
