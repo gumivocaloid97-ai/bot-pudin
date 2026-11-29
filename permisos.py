@@ -38,6 +38,7 @@ NIVELES = {
     "ban-grooming": MOD,
     "banear": MOD,
     "borrar": MOD,
+    "comandos-staff": MOD,
     "edad": MOD,
     "edad-faltantes": MOD,
     "expulsar": MOD,
