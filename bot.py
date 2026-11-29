@@ -56,6 +56,8 @@ GUILD_PUDINES = 1575699459680112721
 
 _BANDEJA_LISTA = False
 _PANEL_LISTO = False
+_PANEL_REINTENTANDO = False
+_PANEL_ESPERA = 10
 _ENTORNO_PLUGINS = None
 _SINCRONIZADO = False
 _LATENCIA_LISTA = False
@@ -312,6 +314,18 @@ async def _error_de_comando(
     """Un solo renglon en el registro, salvo que sea un problema de verdad."""
     original = error.original if isinstance(error, app_commands.CommandInvokeError) else error
     nombre = interaction.command.name if interaction.command else "?"
+
+    if isinstance(original, app_commands.CommandNotFound):
+        log.warning("/%s: no lo tengo en el arbol, recargo los plugins", nombre)
+        asyncio.create_task(_reparar_comandos())
+        try:
+            await interaction.response.send_message(
+                "Ese comando se esta poniendo al dia. Proba de nuevo en unos segundos.",
+                ephemeral=True,
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        return
 
     if isinstance(original, discord.NotFound) and original.code == 10062:
         log.warning("/%s: la interaccion vencio antes de responder (10062)", nombre)
@@ -757,7 +771,42 @@ async def _retomar_musica() -> None:
                 await asyncio.sleep(5)
 
 
-@client.event
+async def _panel_con_reintentos() -> None:
+    """Si el puerto estaba ocupado al arrancar, prueba de nuevo hasta que se libere."""
+    global _PANEL_LISTO, _PANEL_REINTENTANDO
+    if _PANEL_REINTENTANDO:
+        return
+    _PANEL_REINTENTANDO = True
+    try:
+        for intento in range(1, 13):
+            if _PANEL_LISTO or panel is None:
+                return
+            await asyncio.sleep(_PANEL_ESPERA)
+            _PANEL_LISTO = await panel.iniciar(
+                client,
+                tree,
+                recargar_plugins=recargar_plugins,
+                recargar_modulos=recargar_calientes,
+                reproductores=reproductores,
+            )
+            if _PANEL_LISTO:
+                log.info("Panel arriba en el intento %s", intento)
+                return
+        log.warning("No pude abrir el panel: el puerto 8777 sigue ocupado")
+    finally:
+        _PANEL_REINTENTANDO = False
+
+
+async def _reparar_comandos() -> None:
+    """Un comando que Discord tiene y el bot no: recarga y vuelve a sincronizar."""
+    try:
+        resultados = await recargar_plugins()
+        log.info("Repare comandos: %s", [r["nombre"] for r in resultados] or "sin plugins")
+    except Exception as error:  # noqa: BLE001
+        log.error("No pude reparar los comandos: %s", error)
+    log.info("El arbol tiene %s comandos", len(tree.get_commands()))
+
+
 async def _refrescar_guias() -> None:
     """Edita las guias ya publicadas para que muestren los comandos de esta version."""
     if guia is None:
@@ -782,6 +831,7 @@ async def _refrescar_guias() -> None:
             log.warning("No pude poner al dia la guia de %s: %s", cual, error)
 
 
+@client.event
 async def on_ready() -> None:
     log.info("Conectado como %s (%s)", client.user, client.user.id)
     if seguridad is not None:
@@ -825,6 +875,9 @@ async def on_ready() -> None:
             recargar_modulos=recargar_calientes,
             reproductores=reproductores,
         )
+        if not _PANEL_LISTO:
+            # pasa al reiniciar: la copia vieja todavia tiene el puerto tomado
+            asyncio.create_task(_panel_con_reintentos())
     if ajustes is not None and ajustes.en_mantenimiento():
         try:
             await client.change_presence(
