@@ -3246,6 +3246,119 @@ async def comando_reiniciar(interaction: discord.Interaction) -> None:
     actualizar.reiniciar()
 
 
+@tree.command(name="estilo", description="Pone los roles con emoji adelante y mayuscula")
+@app_commands.default_permissions(manage_guild=True)
+async def comando_estilo(interaction: discord.Interaction) -> None:
+    if estilo is None:
+        await interaction.response.send_message("Falta estilo.py.", ephemeral=True)
+        return
+    if not es_pudines(interaction.guild):
+        await interaction.response.send_message(
+            "Esto anda solo en Pudines.", ephemeral=True
+        )
+        return
+    await interaction.response.defer(ephemeral=True)
+    try:
+        cambiados = await estilo.arreglar(interaction.guild)
+    except Exception as error:  # noqa: BLE001
+        await interaction.followup.send(f"No pude: {error}", ephemeral=True)
+        return
+    if not cambiados:
+        await interaction.followup.send(
+            "Ya estaban todos como corresponde.", ephemeral=True
+        )
+        return
+    await interaction.followup.send(
+        "Acomodados: " + ", ".join(cambiados), ephemeral=True
+    )
+
+
+@tree.command(name="rol", description="Renombra o pinta un rol")
+@app_commands.describe(
+    rol="Nombre actual del rol",
+    nombre="Nombre nuevo, sin emoji",
+    emoji="Emoji para adelante, por ejemplo 🧁",
+    color="Color en hexadecimal, por ejemplo #D9A05B",
+)
+@app_commands.default_permissions(manage_guild=True)
+async def comando_rol(
+    interaction: discord.Interaction,
+    rol: str,
+    nombre: str | None = None,
+    emoji: str | None = None,
+    color: str | None = None,
+) -> None:
+    if not es_pudines(interaction.guild):
+        await interaction.response.send_message(
+            "Esto anda solo en Pudines.", ephemeral=True
+        )
+        return
+    buscado = estilo.limpio(rol) if estilo is not None else rol.casefold()
+    cada = next(
+        (r for r in interaction.guild.roles if estilo.limpio(r.name) == buscado),
+        None,
+    )
+    if cada is None:
+        await interaction.response.send_message(
+            f"No encontre un rol que se llame {rol}.", ephemeral=True
+        )
+        return
+
+    cambios: dict[str, object] = {}
+    if nombre is not None or emoji is not None:
+        base = nombre if nombre is not None else cada.name.split(" ", 1)[-1]
+        if emoji is not None:
+            cambios["name"] = f"{emoji} {base}".strip()
+        elif nombre is not None:
+            cambios["name"] = nombre.strip()
+    if color is not None:
+        limpio_color = color.strip().lstrip("#")
+        try:
+            cambios["colour"] = discord.Colour(int(limpio_color, 16))
+        except ValueError:
+            await interaction.response.send_message(
+                f"{color} no es un color. Ponelo asi: #D9A05B", ephemeral=True
+            )
+            return
+
+    if not cambios:
+        await interaction.response.send_message(
+            "No me dijiste que cambiar. Usa nombre, emoji o color.", ephemeral=True
+        )
+        return
+
+    try:
+        await cada.edit(reason=f"Pedido por {interaction.user}", **cambios)
+    except Exception as error:  # noqa: BLE001
+        await interaction.response.send_message(
+            f"No pude con {cada.name}: {error}", ephemeral=True
+        )
+        return
+    await interaction.response.send_message(
+        f"Listo, {cada.mention} quedo como **{cada.name}**.", ephemeral=True
+    )
+
+
+@tree.command(name="roles", description="Lista los roles con su color")
+@app_commands.default_permissions(manage_guild=True)
+async def comando_roles(interaction: discord.Interaction) -> None:
+    if not es_pudines(interaction.guild):
+        await interaction.response.send_message(
+            "Esto anda solo en Pudines.", ephemeral=True
+        )
+        return
+    lineas = []
+    for cada in reversed(interaction.guild.roles):
+        if cada.is_default():
+            continue
+        color = f"#{cada.colour.value:06X}" if cada.colour.value else "sin color"
+        lineas.append(f"{cada.name} · {color}")
+    texto = "\n".join(lineas[:40]) or "No hay roles."
+    if len(lineas) > 40:
+        texto += f"\n... y {len(lineas) - 40} mas"
+    await interaction.response.send_message(texto[:1900], ephemeral=True)
+
+
 @tree.command(name="probar", description="Prueba de audio: reproduce un tono de 5 segundos")
 async def comando_probar(interaction: discord.Interaction) -> None:
     if interaction.user.voice is None or interaction.user.voice.channel is None:
