@@ -17,6 +17,7 @@ tickets.py
 colores.py
 edad.py
 cocinado.py
+estilo.py
 radio.py
 supervisor.py
 inicio.py
