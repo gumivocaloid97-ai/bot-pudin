@@ -15,7 +15,7 @@ ARCHIVOS = (
     "bot.py", "app.py", "pudin.py", "panel.py", "panel.html", "bandeja.py",
     "supervisor.py", "inicio.py", "icono.png", "version.txt", "ia.py", "latencia.py",
     "limpiar.py", "vigilancia.py", "moderacion.py", "ajustes.py", "metricas.py",
-    "musica.py", "panel.html", "BotPudin.exe",
+    "musica.py", "panel.html", "plugins.py", "BotPudin.exe",
 )
 RUNTIME = (
     "python.exe", "pythonw.exe", "python312.dll", "_tkinter.pyd",
