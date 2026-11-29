@@ -79,6 +79,11 @@ try:
 except ModuleNotFoundError:
     seguridad = None
 
+try:
+    import permisos
+except ModuleNotFoundError:
+    permisos = None
+
 # El control de bots es solo de Pudines: La Secta del Vicio no se toca.
 PUDINES_ID = 1575699459680112721
 
@@ -750,8 +755,12 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
             return (
                 "ordenes: estado · say <texto> · anuncio <texto> · decir <canal_id> <texto> · "
                 "mantenimiento on|off · recargar · comandos · plugins · voz · "
-                "bots [permitir|echar <id>] · seguridad · reiniciar"
+                "bots [permitir|echar <id>] · seguridad · permisos · reiniciar"
             )
+        if verbo == "permisos":
+            if permisos is None:
+                return "Falta permisos.py."
+            return permisos.tabla()
         if verbo == "seguridad":
             if seguridad is None:
                 return "Falta seguridad.py."
