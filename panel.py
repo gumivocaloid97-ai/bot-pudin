@@ -74,6 +74,11 @@ try:
 except ModuleNotFoundError:
     antibot = None
 
+try:
+    import seguridad
+except ModuleNotFoundError:
+    seguridad = None
+
 # El control de bots es solo de Pudines: La Secta del Vicio no se toca.
 PUDINES_ID = 1575699459680112721
 
@@ -745,8 +750,12 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
             return (
                 "ordenes: estado · say <texto> · anuncio <texto> · decir <canal_id> <texto> · "
                 "mantenimiento on|off · recargar · comandos · plugins · voz · "
-                "bots [permitir|echar <id>] · reiniciar"
+                "bots [permitir|echar <id>] · seguridad · reiniciar"
             )
+        if verbo == "seguridad":
+            if seguridad is None:
+                return "Falta seguridad.py."
+            return seguridad.resumen(CARPETA)
         if verbo == "voz":
             datos = _musica()
             if not datos:
@@ -1036,23 +1045,65 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
             {"mensaje": "Apagando. Queda apagado hasta que aprietes Arrancar el bot."}
         )
 
+    _FALLOS = {"cuenta": 0, "hasta": 0.0}
+    FALLOS_MAXIMOS = 8
+    CASTIGO_SEGUNDOS = 300.0
+
+    def _de_afuera(peticion) -> bool:
+        """True si el pedido no viene de esta misma compu.
+
+        No se mira el `Host`: cualquiera lo puede escribir en un curl y entrar
+        como si fuera local. Se mira de donde viene la conexion y si trae las
+        cabeceras que agrega cloudflared (esas no se pueden borrar desde afuera).
+        """
+        for cabecera in ("cf-connecting-ip", "cf-ray", "x-forwarded-for", "x-real-ip"):
+            if peticion.headers.get(cabecera):
+                return True
+        transporte = getattr(peticion, "transport", None)
+        par = transporte.get_extra_info("peername") if transporte is not None else None
+        ip = par[0] if isinstance(par, tuple) else str(par or "")
+        ip = ip.split("%")[0].strip()
+        return ip not in ("127.0.0.1", "::1", "localhost", "")
+
+    def _endurecer(respuesta, peticion):
+        respuesta.headers.setdefault("X-Content-Type-Options", "nosniff")
+        respuesta.headers.setdefault("X-Frame-Options", "DENY")
+        respuesta.headers.setdefault("Referrer-Policy", "no-referrer")
+        if peticion.path.startswith("/api"):
+            respuesta.headers.setdefault("Cache-Control", "no-store")
+        return respuesta
+
     @web.middleware
     async def candado(peticion, handler):
         """De la compu pasa todo; de afuera (wifi o tunel) hace falta la clave."""
-        host = (peticion.host or "").split(":")[0].lower()
-        if host in ("127.0.0.1", "localhost", "::1", ""):
-            return await handler(peticion)
+        if not _de_afuera(peticion):
+            return _endurecer(await handler(peticion), peticion)
+
+        if time.monotonic() < _FALLOS["hasta"]:
+            return web.Response(
+                text="Demasiados intentos con la clave. Espera unos minutos.",
+                status=429, content_type="text/plain",
+            )
+
         if not (_remoto_activo() or _tunel_activo()):
             return web.Response(
                 text="El acceso desde afuera esta apagado.", status=403,
                 content_type="text/plain",
             )
+
         clave = peticion.query.get("clave") or peticion.cookies.get("pudin_clave") or ""
         if not secrets.compare_digest(clave, _clave_vigente()):
+            _FALLOS["cuenta"] += 1
+            if _FALLOS["cuenta"] >= FALLOS_MAXIMOS:
+                _FALLOS["cuenta"] = 0
+                _FALLOS["hasta"] = time.monotonic() + CASTIGO_SEGUNDOS
+                log.warning("Muchos intentos con la clave del panel: freno 5 minutos")
             if peticion.path.startswith("/api"):
                 return web.json_response({"mensaje": "Clave incorrecta."}, status=401)
             return web.Response(text=PAGINA_CLAVE, content_type="text/html")
-        respuesta = await handler(peticion)
+
+        _FALLOS["cuenta"] = 0
+        respuesta = _endurecer(await handler(peticion), peticion)
         if peticion.query.get("clave"):
             respuesta.set_cookie(
                 "pudin_clave", clave, httponly=True, samesite="Lax",
