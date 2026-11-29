@@ -55,6 +55,7 @@ GUILD_PUDINES = 1575699459680112721
 
 _BANDEJA_LISTA = False
 _PANEL_LISTO = False
+_ENTORNO_PLUGINS = None
 _SINCRONIZADO = False
 _LATENCIA_LISTA = False
 
@@ -117,6 +118,11 @@ try:
     import ajustes
 except ModuleNotFoundError:
     ajustes = None
+
+try:
+    import plugins
+except ModuleNotFoundError:
+    plugins = None
 
 try:
     import colores
@@ -209,6 +215,42 @@ intents.bans = True
 
 client = discord.Client(intents=intents)
 tree = app_commands.CommandTree(client)
+
+
+async def _mandar_a_canal(canal_id: int, texto: str):
+    canal = client.get_channel(canal_id)
+    if canal is None:
+        raise LookupError(f"no encuentro el canal {canal_id}")
+    return await canal.send(texto, allowed_mentions=discord.AllowedMentions.none())
+
+
+def _armar_entorno_plugins():
+    """Lo que ven los plugins de la carpeta comandos/."""
+    return plugins.Entorno(
+        cliente=client,
+        tree=tree,
+        avisar=registrar,
+        mandar=_mandar_a_canal,
+        es_staff=lambda interaction: tiene(interaction, moderate_members=True),
+        ajustes=ajustes,
+    )
+
+
+async def recargar_plugins() -> list[dict]:
+    """Vuelve a leer la carpeta comandos/ y sincroniza lo nuevo con Discord."""
+    if plugins is None:
+        raise RuntimeError("falta plugins.py")
+    global _ENTORNO_PLUGINS
+    if _ENTORNO_PLUGINS is None:
+        _ENTORNO_PLUGINS = _armar_entorno_plugins()
+    resultados = plugins.recargar(_ENTORNO_PLUGINS)
+    for gremio in client.guilds:
+        try:
+            tree.copy_global_to(guild=gremio)
+            await tree.sync(guild=gremio)
+        except Exception as error:  # noqa: BLE001
+            log.warning("No pude sincronizar despues de recargar plugins: %s", error)
+    return resultados
 
 
 @tree.interaction_check
@@ -582,7 +624,7 @@ async def on_ready() -> None:
     if bandeja is not None and not _BANDEJA_LISTA:
         _BANDEJA_LISTA = bandeja.iniciar(client)
     if panel is not None and not _PANEL_LISTO:
-        _PANEL_LISTO = await panel.iniciar(client, tree)
+        _PANEL_LISTO = await panel.iniciar(client, tree, recargar_plugins=recargar_plugins)
     if ajustes is not None and ajustes.en_mantenimiento():
         try:
             await client.change_presence(
@@ -604,6 +646,15 @@ async def on_ready() -> None:
         asyncio.create_task(latencia.vigilar())
 
     # Sincronizar en cada reconexion gasta llamadas a Discord y frena el arranque.
+    global _ENTORNO_PLUGINS
+    if plugins is not None and _ENTORNO_PLUGINS is None:
+        _ENTORNO_PLUGINS = _armar_entorno_plugins()
+        for anotacion in plugins.cargar_todos(_ENTORNO_PLUGINS):
+            if anotacion["estado"] == "ok":
+                log.info("Plugin %s: %s", anotacion["nombre"], ", ".join(anotacion["comandos"]) or "sin comandos")
+            else:
+                log.error("Plugin %s fallo: %s", anotacion["nombre"], anotacion["error"])
+
     if not _SINCRONIZADO:
         _SINCRONIZADO = True
         for servidor in client.guilds:
@@ -1518,7 +1569,22 @@ def embeds_guia() -> list[discord.Embed]:
     )
     utilidad.set_footer(text="🔒 = solo staff · Los comandos de música necesitan que estés en un canal de voz")
 
-    return [musica, donaciones, comunidad, utilidad]
+    embeds = [musica, donaciones, comunidad, utilidad]
+    if plugins is not None:
+        cargados = [p for p in plugins.estado() if p["estado"] == "ok" and p["comandos"]]
+        if cargados:
+            detalle = "\n".join(
+                "`/" + "` `/" .join(p["comandos"]) + f"` — {p['nombre']}"
+                for p in cargados
+            )
+            extra = discord.Embed(
+                title="🔌 Plugins",
+                description=detalle[:4000],
+                color=0x9B59B6,
+            )
+            extra.set_footer(text="Los agrega el dueño del bot en la carpeta comandos/")
+            embeds.append(extra)
+    return embeds
 
 
 @tree.command(
