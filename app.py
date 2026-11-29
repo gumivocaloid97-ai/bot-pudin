@@ -99,6 +99,25 @@ def pedir(ruta: str, metodo: str = "GET", espera: float = 1.5) -> dict:
         return json.loads(respuesta.read().decode("utf-8"))
 
 
+def _mensaje_de_error(error: urllib.error.HTTPError) -> str:
+    """El panel contesta con {"mensaje": ...} cuando algo no sale."""
+    try:
+        return str(json.loads(error.read().decode("utf-8")).get("mensaje") or "")
+    except (ValueError, OSError):
+        return ""
+
+
+def _pedir_con_cuerpo(ruta: str, cuerpo: dict, espera: float = 6.0) -> dict:
+    """POST con JSON, para las ordenes del panel que llevan datos."""
+    datos = json.dumps(cuerpo).encode("utf-8")
+    pedido = urllib.request.Request(
+        API + ruta, data=datos, method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(pedido, timeout=espera) as respuesta:
+        return json.loads(respuesta.read().decode("utf-8"))
+
+
 def humano(segundos: int) -> str:
     if segundos < 60:
         return f"{segundos}s"
@@ -137,6 +156,8 @@ class Ventana:
         self._avisos: queue.Queue = queue.Queue()
         self._consultando = False
         self._leyendo = False
+        self._caido_avisado = False
+        self._estaba_conectado = False
         self.dibujar()
         self.escuchar()
         if not self.viva():
@@ -208,6 +229,8 @@ class Ventana:
                 ("comandos", "COMANDOS"),
                 ("encendido", "EN LÍNEA"),
                 ("ping", "LATENCIA"),
+                ("cpu", "CPU"),
+                ("ram", "RAM"),
             )
         ):
             tarjetas.columnconfigure(columna, weight=1, uniform="tarjeta")
@@ -246,6 +269,12 @@ class Ventana:
         self.boton_empaquetar = self.boton(herramientas, "Empaquetar registros", self.correr_empaquetar)
         self.boton_inicio = self.boton(herramientas, "Inicio automático", self.alternar_inicio)
         self.actualizar_boton_inicio()
+
+        gestos = tk.Frame(envuelto, bg=FONDO)
+        gestos.pack(fill="x", pady=(0, 14))
+        self.boton_mantenimiento = self.boton(gestos, "Mantenimiento", self.alternar_mantenimiento)
+        self.boton_recargar = self.boton(gestos, "Recargar comandos", self.recargar_comandos)
+        self.boton_invitacion = self.boton(gestos, "Copiar invitación", self.copiar_invitacion)
 
         caja_opciones = tk.Frame(envuelto, bg=PANEL, highlightbackground=BORDE, highlightthickness=1)
         caja_opciones.pack(fill="x", pady=(0, 14))
@@ -722,6 +751,77 @@ class Ventana:
             self.nota.configure(text=f"No pude cambiarlo: {motivo[:90]}")
         self.actualizar_boton_inicio()
 
+    def avisar_si_se_cayo(self, conectado: bool) -> None:
+        """Cartelito de Windows la primera vez que se cae (no en cada vuelta)."""
+        if conectado:
+            self._caido_avisado = False
+            return
+        if self._caido_avisado or not self._estaba_conectado:
+            return
+        self._caido_avisado = True
+        icono = getattr(self, "icono_bandeja", None)
+        if icono is not None:
+            try:
+                icono.notify("Se cortó la conexión con Discord. Revisá Registros.", "Bot Pudin")
+                return
+            except Exception as error:  # noqa: BLE001
+                self._anotar_bandeja(f"no pude avisar: {error!r}")
+        self.nota.configure(text="Se cayó la conexión con Discord. Revisá Registros.")
+
+    def alternar_mantenimiento(self) -> None:
+        """Prende o apaga el modo mantenimiento desde el panel del bot."""
+        self.nota.configure(text="Cambiando el modo mantenimiento…")
+        threading.Thread(target=self._mandar_mantenimiento, daemon=True).start()
+
+    def _mandar_mantenimiento(self) -> None:
+        try:
+            actual = pedir("/api/estado", espera=2.0)
+            quiero = not bool(actual.get("mantenimiento"))
+            respuesta = _pedir_con_cuerpo("/api/mantenimiento", {"encendido": quiero})
+            texto = respuesta.get("mensaje") or "Listo."
+        except urllib.error.HTTPError as error:
+            texto = _mensaje_de_error(error) or "No pude cambiar el mantenimiento."
+        except (urllib.error.URLError, OSError, ValueError):
+            texto = "No pude cambiar el mantenimiento."
+        self._avisos.put(texto)
+
+    def recargar_comandos(self) -> None:
+        self.nota.configure(text="Recargando los comandos en Discord…")
+        threading.Thread(target=self._mandar_recarga, daemon=True).start()
+
+    def _mandar_recarga(self) -> None:
+        try:
+            respuesta = pedir("/api/recargar", metodo="POST", espera=25.0)
+            texto = respuesta.get("mensaje") or "Comandos recargados."
+        except urllib.error.HTTPError as error:
+            texto = _mensaje_de_error(error) or "No pude recargar los comandos."
+        except (urllib.error.URLError, OSError, ValueError):
+            texto = "No pude recargar los comandos."
+        self._avisos.put(texto)
+
+    def copiar_invitacion(self) -> None:
+        self.nota.configure(text="Armando la invitación…")
+        threading.Thread(target=self._traer_invitacion, daemon=True).start()
+
+    def _traer_invitacion(self) -> None:
+        try:
+            enlace = pedir("/api/invitacion", espera=3.0).get("enlace")
+        except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError):
+            enlace = None
+        if not enlace:
+            self._avisos.put("No pude armar la invitación.")
+            return
+        self.raiz.after(0, lambda: self._copiar_enlace(enlace))
+
+    def _copiar_enlace(self, enlace: str) -> None:
+        try:
+            self.raiz.clipboard_clear()
+            self.raiz.clipboard_append(enlace)
+            self.raiz.update()
+            self._avisos.put("Invitación copiada. Pegala donde quieras.")
+        except tk.TclError:
+            self._avisos.put(f"Invitación: {enlace}")
+
     def apagar(self) -> None:
         from tkinter import messagebox
 
@@ -788,6 +888,11 @@ class Ventana:
             datos = pedir("/api/estado", espera=1.2)
         except (urllib.error.URLError, OSError, ValueError):
             datos = None
+        if datos is not None:
+            try:
+                datos["recursos"] = pedir("/api/metricas", espera=1.2)
+            except (urllib.error.URLError, OSError, ValueError):
+                datos["recursos"] = None
         self._estados.put(datos)
         self._consultando = False
 
@@ -829,10 +934,24 @@ class Ventana:
         self.prender(self.boton_apagar, True)
         if datos.get("usuario"):
             self.subtitulo.configure(text=f"{datos['usuario']} · panel de control")
-        if datos.get("conectado"):
+        if datos.get("mantenimiento"):
+            self.estado.configure(text="  Mantenimiento  ", bg="#2e2716", fg=AMARILLO)
+        elif datos.get("conectado"):
             self.estado.configure(text="  Conectado  ", bg="#17281f", fg=VERDE)
         else:
             self.estado.configure(text="  Arrancando  ", bg="#2e2716", fg=AMARILLO)
+
+        self.boton_mantenimiento.configure(
+            text="Salir de mantenimiento" if datos.get("mantenimiento") else "Mantenimiento"
+        )
+
+        recursos = datos.get("recursos") or {}
+        self.valores["cpu"].configure(text=f"{recursos.get('cpu', 0):g}%")
+        self.valores["ram"].configure(text=f"{recursos.get('ram_mb', 0):g} MB")
+
+        conectado_ahora = bool(datos.get("conectado"))
+        self.avisar_si_se_cayo(conectado_ahora)
+        self._estaba_conectado = conectado_ahora
 
         self.valores["servidores"].configure(text=str(len(datos.get("servidores", []))))
         self.valores["miembros"].configure(text=str(datos.get("miembros", 0)))
