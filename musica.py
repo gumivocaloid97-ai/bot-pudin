@@ -4,6 +4,7 @@ import asyncio
 import json
 import unicodedata
 import logging
+import math
 import os
 import random
 import shlex
@@ -206,6 +207,13 @@ class Pista:
     cabeceras: dict = field(default_factory=dict)
     duracion: float | None = None
     desde: float = 0.0
+
+
+def _ms(segundos: float | None) -> int:
+    """Milisegundos redondos. discord.py devuelve infinito hasta el primer ping."""
+    if segundos is None or not math.isfinite(segundos):
+        return 0
+    return int(max(0.0, segundos) * 1000)
 
 
 def mmss(segundos: float | None) -> str:
@@ -905,7 +913,7 @@ class Reproductor:
             "volumen": int(self.volumen * 100),
             "cortes": self.cortes_totales,
             "cifrado": bool(conexion.can_encrypt) if conexion is not None else None,
-            "latencia_ms": int((self.voz.latency or 0) * 1000) if self.voz is not None else 0,
+            "latencia_ms": _ms(getattr(self.voz, "latency", None)),
             "cola": len(self.cola),
         }
 
