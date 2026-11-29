@@ -146,6 +146,11 @@ except ModuleNotFoundError:
     permisos = None
 
 try:
+    import guia
+except ModuleNotFoundError:
+    guia = None
+
+try:
     import colores
 except ModuleNotFoundError:
     colores = None
@@ -753,11 +758,36 @@ async def _retomar_musica() -> None:
 
 
 @client.event
+async def _refrescar_guias() -> None:
+    """Edita las guias ya publicadas para que muestren los comandos de esta version."""
+    if guia is None:
+        return
+    pendientes = {
+        "comandos": lambda: embeds_guia(),
+        "staff": lambda: guia.embeds_staff(tree),
+    }
+    datos = guia.leer()
+    for cual, armar in pendientes.items():
+        anotado = datos.get(cual) or {}
+        if not (anotado.get("canal") and anotado.get("mensaje")):
+            continue
+        canal = client.get_channel(int(anotado["canal"]))
+        if canal is None:
+            continue
+        try:
+            mensaje = await canal.fetch_message(int(anotado["mensaje"]))
+            await mensaje.edit(embeds=armar())
+            log.info("Guia de %s puesta al dia", cual)
+        except Exception as error:  # noqa: BLE001
+            log.warning("No pude poner al dia la guia de %s: %s", cual, error)
+
+
 async def on_ready() -> None:
     log.info("Conectado como %s (%s)", client.user, client.user.id)
     if seguridad is not None:
         for aviso in seguridad.revisar(Path(__file__).resolve().parent):
             log.warning("Seguridad: %s", aviso)
+    await _refrescar_guias()
     if antibot is not None:
         antibot.sembrar(client.user.id, client.user.name)
         # Solo Pudines: La Secta del Vicio no se toca salvo pedido explicito.
@@ -1754,83 +1784,10 @@ async def comando_diagnostico(interaction: discord.Interaction) -> None:
 
 
 def embeds_guia() -> list[discord.Embed]:
-    """Guia de comandos para el canal #comandos."""
-    musica = discord.Embed(
-        title="🎵 Música",
-        description=(
-            "`/play` — Poné un tema, un link o una playlist\n"
-            "`/pausa` — Pausa o reanuda\n"
-            "`/saltar` — Pasa al siguiente tema\n"
-            "`/parar` — Corta y limpia la cola\n"
-            "`/cola` — Muestra lo que viene\n"
-            "`/filtro` — Bassboost, nightcore, vaporwave, 8D, radio\n"
-            "`/controles` — Abre el panel de botones\n"
-            "`/salir` — El bot se va del canal de voz"
-        ),
-        color=0x1ABC9C,
-    )
-    musica.set_footer(text="En el panel: ⏸ pausa · ⏪ ⏩ 30s · 🔁 repetir · 🔀 aleatorio · 📜 cola")
-
-    donaciones = discord.Embed(
-        title="💎 Donaciones",
-        description=(
-            "`/colores` 🔒 — Publica el menú de colores\n"
-            "`/donadores` — Donadores, vencimientos y los que mejoran el servidor\n"
-            "`/ranking` — Tabla de los que más donaron\n"
-            "`/donador` 🔒 — Da el rol Donador\n"
-            "`/quitar-donador` 🔒 — Saca el rol\n"
-            "`/ticket-panel` 🔒 — Publica el botón de donar"
-        ),
-        color=0xF1C40F,
-    )
-
-    comunidad = discord.Embed(
-        title="🎉 Comunidad",
-        description=(
-            "`/nivel` — Tu nivel y experiencia\n"
-            "`/top` — Ranking de niveles del servidor\n"
-            "`/encuesta` — Crea una votación con botones\n"
-            "`/recordar` — Te aviso en X tiempo\n"
-            "`/cumple` — Guardá tu cumpleaños\n"
-            "`/sorteo` — Sorteo con botón de participar\n"
-            "`/meme` — Arma un meme con dos textos"
-        ),
-        color=0x3498DB,
-    )
-
-    utilidad = discord.Embed(
-        title="🛠️ Utilidad y staff",
-        description=(
-            "`/ayuda` — Resumen rápido\n"
-            "`/version` — Qué versión está corriendo\n"
-            "`/ping` — Si el bot está despierto\n"
-            "`/servidor` — Datos del servidor\n"
-            "`/usuario` — Info de un miembro\n"
-            "`/diagnostico` 🔒 — Estado técnico\n"
-            "`/actualizar` 🔒 — Busca actualizaciones\n`/reiniciar` 🔒 — Reinicia el bot\n"
-            "`/borrar` · `/expulsar` · `/banear` · `/silenciar` 🔒 — Moderación\n"
-            "`/warn` · `/warns` · `/unwarn` 🔒 — Advertencias (3 y se silencia solo)"
-        ),
-        color=0x95A5A6,
-    )
-    utilidad.set_footer(text="🔒 = solo staff · Los comandos de música necesitan que estés en un canal de voz")
-
-    embeds = [musica, donaciones, comunidad, utilidad]
-    if plugins is not None:
-        cargados = [p for p in plugins.estado() if p["estado"] == "ok" and p["comandos"]]
-        if cargados:
-            detalle = "\n".join(
-                "`/" + "` `/" .join(p["comandos"]) + f"` — {p['nombre']}"
-                for p in cargados
-            )
-            extra = discord.Embed(
-                title="🔌 Plugins",
-                description=detalle[:4000],
-                color=0x9B59B6,
-            )
-            extra.set_footer(text="Los agrega el dueño del bot en la carpeta comandos/")
-            embeds.append(extra)
-    return embeds
+    """Guia publica: solo lo que puede usar cualquiera."""
+    if guia is None:
+        return []
+    return guia.embeds_publicos(tree, plugins)
 
 
 @tree.command(
@@ -2071,9 +2028,54 @@ async def comando_radio_tema(
     await interaction.response.send_message(f"Saque `{encontrado}`.", ephemeral=True)
 
 
+async def _publicar_guia(interaction: discord.Interaction, cual: str, canal=None) -> None:
+    """Publica la guia en el canal y la deja anotada para mantenerla al dia."""
+    if guia is None:
+        await interaction.response.send_message("Falta guia.py.", ephemeral=True)
+        return
+    destino = canal or interaction.channel
+    embeds = guia.embeds_staff(tree) if cual == "staff" else embeds_guia()
+    if not embeds:
+        await interaction.response.send_message("No tengo comandos para mostrar.", ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True)
+
+    anotado = guia.leer().get(cual) or {}
+    mensaje = None
+    if anotado.get("canal") == destino.id and anotado.get("mensaje"):
+        try:
+            viejo = await destino.fetch_message(int(anotado["mensaje"]))
+            mensaje = await viejo.edit(embeds=embeds)
+        except Exception:  # noqa: BLE001
+            mensaje = None
+    if mensaje is None:
+        mensaje = await destino.send(embeds=embeds)
+
+    guia.recordar(cual, destino.id, mensaje.id)
+    await interaction.followup.send(
+        f"Guia publicada en {destino.mention}. La actualizo sola en cada version.",
+        ephemeral=True,
+    )
+
+
 @tree.command(name="comandos", description="Muestra la guia de comandos del servidor")
-async def comando_comandos(interaction: discord.Interaction) -> None:
-    await interaction.response.send_message(embeds=embeds_guia())
+@app_commands.describe(canal="Donde publicarla (si no, en este canal)")
+async def comando_comandos(
+    interaction: discord.Interaction, canal: discord.TextChannel = None
+) -> None:
+    await _publicar_guia(interaction, "comandos", canal)
+
+
+@tree.command(
+    name="comandos-staff",
+    description="Publica la guia de moderacion y administracion para el equipo",
+)
+@app_commands.describe(canal="Donde publicarla (si no, en este canal)")
+@app_commands.default_permissions(moderate_members=True)
+async def comando_comandos_staff(
+    interaction: discord.Interaction, canal: discord.TextChannel = None
+) -> None:
+    await _publicar_guia(interaction, "staff", canal)
 
 
 @tree.command(name="colores", description="Publica el menu de colores de nombre")
