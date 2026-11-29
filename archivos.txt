@@ -1,6 +1,7 @@
 # Archivos que viajan en las actualizaciones (uno por linea).
 # La lista la manda el servidor: si agrego uno nuevo, lo pongo aca.
 bot.py
+antibot.py
 musica.py
 niveles.py
 salud.py
