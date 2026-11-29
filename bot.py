@@ -866,7 +866,7 @@ async def on_ready() -> None:
             MARCA_SIN_PRESENCIAS.unlink()
         except OSError:
             pass
-    await _cocinado_pasar_lista()
+    await _cocinado_borrar_al_arrancar()
     if antibot is not None:
         antibot.sembrar(client.user.id, client.user.name)
         # Solo Pudines: La Secta del Vicio no se toca salvo pedido explicito.
@@ -2241,20 +2241,24 @@ def _gremio_principal():
     return client.get_guild(SERVIDOR_PRINCIPAL) or (client.guilds[0] if client.guilds else None)
 
 
-async def _cocinado_pasar_lista() -> None:
-    """Deja el rol de desconectados como corresponde al arrancar."""
+async def _cocinado_borrar_al_arrancar() -> None:
+    """Saca el rol de desconectados del servidor.
+
+    No lograba lo que se buscaba: Discord junta a todos los offline en la seccion
+    "Desconectado" sin importar los roles, y esa etiqueta no se puede cambiar.
+    """
     if cocinado is None:
-        return
-    if not _HAY_PRESENCIAS:
-        log.info("Cocinado Pudines apagado: falta Presence Intent en el portal")
         return
     gremio = _gremio_principal()
     if gremio is None:
         return
+    if cocinado.rol(gremio) is None:
+        return
     try:
-        await cocinado.pasar_lista(gremio)
+        cuantos = await cocinado.borrar(gremio)
+        log.info("Borre el rol de desconectados (lo tenian %s miembros)", cuantos)
     except Exception as error:  # noqa: BLE001
-        log.warning("No pude pasar lista de Cocinado Pudines: %s", error)
+        log.warning("No pude borrar el rol de desconectados: %s", error)
 
 
 async def _cocinado_pedido(verbo: str) -> str:
@@ -2268,6 +2272,9 @@ async def _cocinado_pedido(verbo: str) -> str:
     if verbo == "quitar":
         cuantos = await cocinado.limpiar(gremio)
         return f"Le saque el rol a {cuantos}."
+    if verbo == "borrar":
+        cuantos = await cocinado.borrar(gremio)
+        return f"Borre el rol (lo tenian {cuantos} miembros)."
 
     lineas = [f"Permiso de presencia: {'activo' if _HAY_PRESENCIAS else 'APAGADO'}"]
     cada = cocinado.rol(gremio)
@@ -2279,6 +2286,8 @@ async def _cocinado_pedido(verbo: str) -> str:
     lineas.append(
         f"Miembros: {len(gremio.members)} ({len(desconectados)} desconectados)"
     )
+    lineas.append("Ojo: Discord junta a todos los offline en 'Desconectado' y no "
+                  "deja cambiar ese texto. El rol no logra nada.")
     if cada is not None:
         lineas.append(f"Con el rol: {sum(1 for m in gremio.members if cada in m.roles)}")
         lineas.append(f"Mostrar por separado: {'si' if cada.hoist else 'NO'}")
