@@ -23,11 +23,6 @@ ARCHIVOS = tuple(dict.fromkeys((
     "diagnostico.py", "limpiar.py", "latencia.py", "ia.py", "ver_logs.py",
     "empaquetar_registros.py",
     "BotPudin.exe",
-    "viejos/Iniciar Oculto.vbs", "viejos/Arrancar Bot.bat", "viejos/Detener Bot.bat",
-    "viejos/Ver Registro.bat", "viejos/Instalar Inicio Automatico.bat",
-    "viejos/Quitar Inicio Automatico.bat", "viejos/Panel.bat", "viejos/Pudin.bat",
-    "viejos/Diagnostico.bat", "viejos/Limpiar.bat", "viejos/Registro en vivo.bat",
-    "viejos/Empaquetar registros.bat",
     "Como activar la IA.txt", "archivos.txt",
 )))
 ESPERA = 20
@@ -106,6 +101,13 @@ def asegurar_archivos() -> list[str]:
             datos = _descargar(nombre)
             _guardar(nombre, datos)
         except Exception as error:  # noqa: BLE001
+            # La subcarpeta a veces no existe todavia (viejos/...): la creo y reintento.
+            try:
+                (CARPETA / nombre).parent.mkdir(parents=True, exist_ok=True)
+                _guardar(nombre, _descargar(nombre))
+                continue
+            except Exception:
+                pass
             log.error("No pude bajar %s: %r", nombre, error)
     return faltan
 
