@@ -125,6 +125,11 @@ except ModuleNotFoundError:
     plugins = None
 
 try:
+    import antibot
+except ModuleNotFoundError:
+    antibot = None
+
+try:
     import colores
 except ModuleNotFoundError:
     colores = None
@@ -620,6 +625,25 @@ async def _retomar_musica() -> None:
 @client.event
 async def on_ready() -> None:
     log.info("Conectado como %s (%s)", client.user, client.user.id)
+    if antibot is not None:
+        antibot.sembrar(client.user.id, client.user.name)
+        colados = antibot.intrusos(client.guilds)
+        if colados:
+            log.warning(
+                "Bots fuera de la lista: %s",
+                ", ".join(f"{bot} ({bot.id})" for bot in colados),
+            )
+            for guild in client.guilds:
+                suyos = [bot for bot in colados if bot.guild.id == guild.id]
+                if not suyos:
+                    continue
+                await registrar(
+                    guild,
+                    "Bots fuera de la lista",
+                    "\n".join(f"{bot.mention} `{bot.id}`" for bot in suyos)
+                    + "\nSi alguno es tuyo: `bots permitir <id>`. Si no: `bots echar <id>`.",
+                    0xE67E22,
+                )
     global _BANDEJA_LISTA, _PANEL_LISTO, _SINCRONIZADO, _LATENCIA_LISTA
     if bandeja is not None and not _BANDEJA_LISTA:
         _BANDEJA_LISTA = bandeja.iniciar(client)
@@ -842,9 +866,43 @@ async def antes_de_circulos() -> None:
     await client.wait_until_ready()
 
 
+async def revisar_bot(member: discord.Member) -> None:
+    """Un bot solo se queda si esta anotado en bots-permitidos.txt."""
+    if antibot is None:
+        return
+    if member.id == client.user.id or antibot.puede(member.id):
+        await registrar(
+            member.guild,
+            "Entro un bot permitido",
+            f"{member.mention} `{member}`\nEsta en la lista, lo dejo pasar.",
+            0x2ECC71,
+        )
+        return
+    autor = await antibot.quien_lo_agrego(member.guild, member.id)
+    quien = (
+        f"{autor.mention} `{autor}`"
+        if autor is not None
+        else "no lo pude ver (falta el permiso de ver la auditoria)"
+    )
+    try:
+        await member.kick(reason="Bot no autorizado: no esta en bots-permitidos.txt")
+        hecho = "**Lo expulse.**"
+    except discord.HTTPException as error:
+        hecho = f"No pude expulsarlo ({error}). Fijate que mi rol este mas arriba que el suyo."
+    log.warning("Bot no autorizado %s (%s) en %s", member, member.id, member.guild)
+    await registrar(
+        member.guild,
+        "Bot no autorizado",
+        f"{member.mention} `{member.id}`\nLo agrego: {quien}\n{hecho}\n"
+        f"Si era de confianza: consola del panel -> `bots permitir {member.id}`",
+        0xE74C3C,
+    )
+
+
 @client.event
 async def on_member_join(member: discord.Member) -> None:
     if member.bot:
+        await revisar_bot(member)
         return
     if RAID is not None and RAID.registrar(member.guild.id):
         joven = RAID.sospechosa(member)
