@@ -1,0 +1,24 @@
+# Palabras que el bot borra solo (una por linea).
+# Lo que este aca reemplaza a la lista que viene adentro del bot.
+# Los mensajes del staff y los canales de reportes/staff/registro no se filtran.
+# Despues de guardar el archivo, el bot lo toma solo: no hace falta reiniciar.
+
+hijo de puta
+hdp
+forro
+forra
+concha de tu madre
+puto
+puta
+putos
+putas
+pendejo
+pendeja
+cagon
+mogolico
+retrasado mental
+negro de mierda
+sudaca
+matate
+matalo
+ojala te mueras
