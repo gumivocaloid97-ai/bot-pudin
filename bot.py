@@ -114,6 +114,11 @@ except ModuleNotFoundError:
     moderacion = None
 
 try:
+    import ajustes
+except ModuleNotFoundError:
+    ajustes = None
+
+try:
     import colores
 except ModuleNotFoundError:
     colores = None
@@ -204,6 +209,27 @@ intents.bans = True
 
 client = discord.Client(intents=intents)
 tree = app_commands.CommandTree(client)
+
+
+@tree.interaction_check
+async def _puerta(interaction: discord.Interaction) -> bool:
+    """Mantenimiento y comandos apagados: se controla desde el panel."""
+    if ajustes is None or interaction.command is None:
+        return True
+    nombre = interaction.command.name
+    if ajustes.comando_apagado(nombre):
+        await interaction.response.send_message(
+            f"El comando `/{nombre}` esta apagado por ahora.", ephemeral=True
+        )
+        return False
+    if ajustes.en_mantenimiento():
+        permisos = getattr(interaction.user, "guild_permissions", None)
+        if not (permisos and permisos.administrator):
+            await interaction.response.send_message(
+                "El bot esta en mantenimiento. En un rato vuelve. 🛠️", ephemeral=True
+            )
+            return False
+    return True
 
 
 @tree.error
@@ -557,6 +583,13 @@ async def on_ready() -> None:
         _BANDEJA_LISTA = bandeja.iniciar(client)
     if panel is not None and not _PANEL_LISTO:
         _PANEL_LISTO = await panel.iniciar(client, tree)
+    if ajustes is not None and ajustes.en_mantenimiento():
+        try:
+            await client.change_presence(
+                activity=discord.Game("🔧 en mantenimiento"), status=discord.Status.idle
+            )
+        except Exception as error:  # noqa: BLE001
+            log.warning("No pude poner el estado de mantenimiento: %s", error)
     if ia is not None:
         log.info("%s", ia.resumen())
     musica.anotar_cookies()
@@ -1091,6 +1124,8 @@ async def on_message(message: discord.Message) -> None:
         and client.user is not None
         and client.user in message.mentions
     ):
+        if ajustes is not None and ajustes.en_mantenimiento():
+            return  # en mantenimiento no charla, pero el filtro de arriba sigue andando
         await _charla_ia(message)
         return
     if not niveles.puede_ganar_por_mensaje(
