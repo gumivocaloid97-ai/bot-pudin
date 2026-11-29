@@ -28,6 +28,44 @@ def rol(guild: discord.Guild, nombre: str) -> discord.Role | None:
     return discord.utils.get(guild.roles, name=nombre)
 
 
+async def acomodar(gremio: discord.Guild, motivo: str = "Rol de edad como secundario") -> list[str]:
+    """Deja los roles de edad sin grupo propio y al fondo de la jerarquia.
+
+    Un rol "secundario" no aparece como categoria en la lista de miembros, no se
+    puede mencionar y queda debajo de todos los demas.
+    """
+    hechos: list[str] = []
+    encontrados = [encontrado for encontrado in (rol(gremio, nombre) for nombre in GRUPOS)
+                   if encontrado is not None]
+    if not encontrados:
+        return hechos
+
+    for cada in encontrados:
+        cambios = {}
+        if cada.hoist:
+            cambios["hoist"] = False
+        if cada.mentionable:
+            cambios["mentionable"] = False
+        if not cambios:
+            continue
+        try:
+            await cada.edit(reason=motivo, **cambios)
+            hechos.append(f"{cada.name}: sin grupo propio ni mencion")
+        except Exception as error:  # noqa: BLE001
+            log.warning("No pude acomodar el rol %s: %s", cada.name, error)
+
+    # las posiciones mas bajas posibles: 1 es justo arriba de @everyone
+    ordenados = sorted(encontrados, key=lambda cada: cada.position)
+    deseadas = {cada: indice + 1 for indice, cada in enumerate(ordenados)}
+    if any(cada.position != deseadas[cada] for cada in ordenados):
+        try:
+            await gremio.edit_role_positions(positions=deseadas, reason=motivo)
+            hechos.append("al fondo de la jerarquia")
+        except Exception as error:  # noqa: BLE001
+            log.warning("No pude bajar los roles de edad: %s", error)
+    return hechos
+
+
 def grupo_de(miembro: discord.Member) -> str | None:
     for nombre in GRUPOS:
         if any(rol.name == nombre for rol in miembro.roles):
