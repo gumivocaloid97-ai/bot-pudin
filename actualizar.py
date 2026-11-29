@@ -18,10 +18,16 @@ ARCHIVOS = tuple(dict.fromkeys((
     "bot.py", "musica.py", "niveles.py", "salud.py", "actualizar.py",
     "vigilancia.py", "donaciones.py", "comunidad.py", "tickets.py",
     "colores.py", "edad.py", "radio.py", "supervisor.py", "inicio.py",
-    "Iniciar Oculto.vbs", "Arrancar Bot.bat", "Detener Bot.bat",
-    "Ver Registro.bat", "Instalar Inicio Automatico.bat",
-    "Quitar Inicio Automatico.bat", "bandeja.py", "icono.png",
-    "panel.py", "panel.html", "Panel.bat", "app.py", "pudin.py", "Pudin.bat", "diagnostico.py", "Diagnostico.bat", "limpiar.py", "Limpiar.bat", "latencia.py", "ia.py", "ver_logs.py", "Registro en vivo.bat", "Empaquetar registros.bat", "empaquetar_registros.py",
+    "bandeja.py", "icono.png",
+    "panel.py", "panel.html", "app.py", "pudin.py",
+    "diagnostico.py", "limpiar.py", "latencia.py", "ia.py", "ver_logs.py",
+    "empaquetar_registros.py",
+    "BotPudin.exe",
+    "viejos/Iniciar Oculto.vbs", "viejos/Arrancar Bot.bat", "viejos/Detener Bot.bat",
+    "viejos/Ver Registro.bat", "viejos/Instalar Inicio Automatico.bat",
+    "viejos/Quitar Inicio Automatico.bat", "viejos/Panel.bat", "viejos/Pudin.bat",
+    "viejos/Diagnostico.bat", "viejos/Limpiar.bat", "viejos/Registro en vivo.bat",
+    "viejos/Empaquetar registros.bat",
     "Como activar la IA.txt", "archivos.txt",
 )))
 ESPERA = 20
@@ -62,6 +68,13 @@ def _descargar(nombre: str) -> bytes:
         return _bajar(f"{CRUDO}/{ruta}", {})
 
 
+def _guardar(nombre: str, datos: bytes) -> None:
+    """Escribe el archivo creando la subcarpeta si hace falta (viejos/...)."""
+    destino = CARPETA / nombre
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    destino.write_bytes(datos)
+
+
 def lista() -> list[str]:
     """Los archivos a actualizar. Manda el servidor; si no, la lista de fabrica.
 
@@ -91,7 +104,7 @@ def asegurar_archivos() -> list[str]:
     for nombre in faltan:
         try:
             datos = _descargar(nombre)
-            (CARPETA / nombre).write_bytes(datos)
+            _guardar(nombre, datos)
         except Exception as error:  # noqa: BLE001
             log.error("No pude bajar %s: %r", nombre, error)
     return faltan
@@ -120,12 +133,12 @@ def forzar() -> int:
                 fallos += 1
                 continue
         try:
-            (CARPETA / nombre).write_bytes(datos)
+            _guardar(nombre, datos)
         except OSError as error:
             print(f"  FALLO al escribir {nombre}: {error!r}")
             fallos += 1
     try:
-        (CARPETA / "version.txt").write_bytes(_descargar("version.txt"))
+        _guardar("version.txt", _descargar("version.txt"))
     except Exception:  # noqa: BLE001
         fallos += 1
     print(f"  Termine. Fallos: {fallos}")
@@ -172,7 +185,7 @@ def buscar() -> bool:
 
     try:
         for nombre, datos in nuevos.items():
-            (CARPETA / nombre).write_bytes(datos)
+            _guardar(nombre, datos)
         VERSION_LOCAL.write_text(remota, encoding="utf-8")
     except OSError as error:
         print(f"[actualizar] no pude escribir los archivos: {error!r}")
@@ -200,7 +213,7 @@ def reparar() -> bool:
         try:
             if nombre.endswith(".py"):
                 compile(datos, nombre, "exec")
-            (CARPETA / nombre).write_bytes(datos)
+            _guardar(nombre, datos)
         except (SyntaxError, OSError) as error:
             print(f"[actualizar] {nombre} no se pudo guardar: {error!r}")
             return False
