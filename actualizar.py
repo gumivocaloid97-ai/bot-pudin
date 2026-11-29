@@ -28,6 +28,14 @@ ARCHIVOS = tuple(dict.fromkeys((
 ESPERA = 20
 MANIFIESTO = "archivos.txt"
 
+# Lo ultimo que se bajo, y que de eso se puede aplicar sin cerrar el bot.
+CAMBIOS: list[str] = []
+CALIENTES = frozenset({
+    "cuentas.py", "antibot.py", "vigilancia.py", "niveles.py", "moderacion.py",
+    "colores.py", "filtro.txt", "panel.html", "Como activar la IA.txt",
+    "comandos/ejemplo.py", "plugins.py",
+})
+
 CARPETA = Path(__file__).resolve().parent
 log = logging.getLogger("pudin")
 VERSION_LOCAL = CARPETA / "version.txt"
@@ -185,6 +193,7 @@ def buscar() -> bool:
                 return False
         nuevos[nombre] = datos
 
+    CAMBIOS[:] = list(nuevos)
     try:
         for nombre, datos in nuevos.items():
             _guardar(nombre, datos)
@@ -194,6 +203,15 @@ def buscar() -> bool:
         return False
     print("[actualizar] archivos actualizados")
     return True
+
+
+def caliente() -> bool:
+    """True si lo ultimo bajado se puede aplicar sin reiniciar el bot.
+
+    Vale para los modulos que no guardan estado (filtros, cuentas, niveles) y
+    para el panel.html. `bot.py`, `musica.py` y `panel.py` siempre piden reinicio.
+    """
+    return bool(CAMBIOS) and all(nombre in CALIENTES for nombre in CAMBIOS)
 
 
 def faltantes() -> list[str]:
