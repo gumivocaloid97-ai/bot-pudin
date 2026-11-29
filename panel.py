@@ -305,7 +305,7 @@ def _ultimas_lineas(cantidad: int) -> list[str]:
     return texto.splitlines()[-cantidad:]
 
 
-async def iniciar(cliente, arbol=None, recargar_plugins=None) -> bool:
+async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None) -> bool:
     """Prende el panel. Si el puerto esta ocupado o falta aiohttp, el bot sigue igual."""
     try:
         from aiohttp import web
@@ -323,6 +323,14 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None) -> bool:
         if not ICONO.exists():
             return web.Response(status=404)
         return web.FileResponse(ICONO)
+
+    def _musica() -> dict:
+        """La musica del primer reproductor que tenga algo sonando."""
+        if not reproductores:
+            return {}
+        datos = [rep.diagnostico() for rep in reproductores.values()]
+        sonando = next((d for d in datos if d["sonando"] or d["titulo"]), None)
+        return sonando or (datos[0] if datos else {})
 
     async def estado(_peticion):
         servidores = [
@@ -344,6 +352,7 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None) -> bool:
                 "mantenimiento": bool(ajustes and ajustes.en_mantenimiento()),
                 "remoto": _remoto_activo(),
                 "tunel": _tunel_activo(),
+                "musica": _musica(),
                 "plugins": len(plugins.estado()) if plugins is not None else 0,
                 "apagados": sorted(ajustes.comandos_apagados()) if ajustes else [],
                 "encendido": int(time.time() - _arranque),
@@ -709,8 +718,20 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None) -> bool:
         if verbo in ("ayuda", "help", "?"):
             return (
                 "ordenes: estado · say <texto> · anuncio <texto> · decir <canal_id> <texto> · "
-                "mantenimiento on|off · recargar · comandos · plugins · reiniciar"
+                "mantenimiento on|off · recargar · comandos · plugins · voz · reiniciar"
             )
+        if verbo == "voz":
+            datos = _musica()
+            if not datos:
+                return "todavia no hay musica en este arranque"
+            lineas = [
+                f"sonando: {datos.get('sonando')} (pausado: {datos.get('pausado')})",
+                f"tema: {datos.get('titulo') or '(nada)'}",
+                f"modo: {datos.get('modo')} · filtro: {datos.get('filtro')} · volumen: {datos.get('volumen')}%",
+                f"cola: {datos.get('cola')} · cortes de audio: {datos.get('cortes')}",
+                f"voz cifrada (DAVE): {datos.get('cifrado')} · latencia: {datos.get('latencia_ms')} ms",
+            ]
+            return "\n".join(lineas)
         if verbo == "plugins":
             if plugins is None:
                 return "este bot no tiene plugins"
