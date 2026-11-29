@@ -136,6 +136,11 @@ except ModuleNotFoundError:
     cuentas = None
 
 try:
+    import seguridad
+except ModuleNotFoundError:
+    seguridad = None
+
+try:
     import colores
 except ModuleNotFoundError:
     colores = None
@@ -659,6 +664,13 @@ def recargar_calientes() -> list[str]:
         modulo = sys.modules.get(nombre)
         if modulo is None:
             continue
+        # si el .pyc quedo viejo, Python puede correr el codigo anterior
+        cache = getattr(modulo, "__cached__", None)
+        if cache:
+            try:
+                Path(cache).unlink()
+            except OSError:
+                pass
         try:
             importlib.reload(modulo)
             recargados.append(nombre)
@@ -733,6 +745,9 @@ async def _retomar_musica() -> None:
 @client.event
 async def on_ready() -> None:
     log.info("Conectado como %s (%s)", client.user, client.user.id)
+    if seguridad is not None:
+        for aviso in seguridad.revisar(Path(__file__).resolve().parent):
+            log.warning("Seguridad: %s", aviso)
     if antibot is not None:
         antibot.sembrar(client.user.id, client.user.name)
         # Solo Pudines: La Secta del Vicio no se toca salvo pedido explicito.
@@ -2349,6 +2364,12 @@ async def comando_panel(interaction: discord.Interaction) -> None:
         await rep._mostrar_panel()
 
 
+# topes anti-abuso: una lista de YouTube puede traer cientos de temas y llenar el disco
+LIMITE_POR_PEDIDO = 25
+LIMITE_COLA = 100
+LIMITE_POR_PERSONA = 20
+
+
 @tree.command(name="play", description="Reproduce una cancion, un enlace o una lista")
 @app_commands.describe(consulta="Nombre de la cancion, enlace de video o enlace de lista")
 async def comando_play(interaction: discord.Interaction, consulta: str) -> None:
@@ -2362,6 +2383,31 @@ async def comando_play(interaction: discord.Interaction, consulta: str) -> None:
         pistas = await rep.buscar(consulta)
         if not pistas:
             await interaction.followup.send("No encontre nada con eso.", ephemeral=True)
+            return
+        if len(pistas) > LIMITE_POR_PEDIDO:
+            await interaction.followup.send(
+                f"Eso trae {len(pistas)} temas. Te agrego los primeros "
+                f"{LIMITE_POR_PEDIDO}.",
+                ephemeral=True,
+            )
+            pistas = pistas[:LIMITE_POR_PEDIDO]
+        if len(rep.cola) >= LIMITE_COLA:
+            await interaction.followup.send(
+                f"La cola ya tiene {LIMITE_COLA} temas. Espera a que suene algo "
+                "o usa `/parar` para vaciarla.",
+                ephemeral=True,
+            )
+            return
+        suyas = sum(
+            1 for pista in rep.cola
+            if getattr(pista, "pedido_por", "") == interaction.user.display_name
+        )
+        if suyas >= LIMITE_POR_PERSONA:
+            await interaction.followup.send(
+                f"Ya tenes {LIMITE_POR_PERSONA} temas en la cola. "
+                "Deja sonar algunos antes de pedir mas.",
+                ephemeral=True,
+            )
             return
         await rep.encolar(pistas, interaction.channel, interaction.user.display_name)
     except Exception as error:
