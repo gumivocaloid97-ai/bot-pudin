@@ -6,6 +6,7 @@
 """
 
 import asyncio
+import importlib
 from datetime import date
 import datetime
 import json
@@ -613,11 +614,85 @@ async def antes_de_contador() -> None:
 
 @tasks.loop(minutes=30)
 async def revisar_actualizaciones() -> None:
-    if any(rep.esta_sonando() for rep in reproductores.values()):
-        return  # no cortamos la musica: probamos en la proxima vuelta
     if not await asyncio.to_thread(actualizar.buscar):
         return
+    if actualizar.caliente():
+        recargar_calientes()
+        await _sincronizar_arbol()
+        log.info("Actualizacion aplicada sin reiniciar")
+        return
+    if any(rep.esta_sonando() for rep in reproductores.values()):
+        global _REINICIO_PENDIENTE
+        _REINICIO_PENDIENTE = True
+        log.info(
+            "Hay una actualizacion que pide reinicio: la aplico en el proximo hueco, "
+            "sin cortar la cancion"
+        )
+        return
     log.info("Actualizacion aplicada: reiniciando el bot")
+    for rep in reproductores.values():
+        rep.guardar_estado()
+    await _despedir_voz()
+    try:
+        await client.close()
+    finally:
+        actualizar.reiniciar()
+
+
+MODULOS_CALIENTES = ("cuentas", "antibot", "vigilancia", "niveles", "moderacion", "colores")
+
+# hay una version nueva que pide reinicio, esperando a que no haya musica
+_REINICIO_PENDIENTE = False
+
+
+def recargar_calientes() -> list[str]:
+    """Recarga los modulos que no guardan estado, sin cerrar el bot.
+
+    Se recarga sobre el mismo objeto de modulo, asi que `cuentas.analizar` y
+    compania ya apuntan al codigo nuevo. Lo que tiene instancias vivas (el
+    reproductor, el panel, los eventos de este archivo) necesita reinicio.
+    """
+    global ANTISPAM, RAID
+    importlib.invalidate_caches()
+    recargados = []
+    for nombre in MODULOS_CALIENTES:
+        modulo = sys.modules.get(nombre)
+        if modulo is None:
+            continue
+        try:
+            importlib.reload(modulo)
+            recargados.append(nombre)
+        except Exception as error:  # noqa: BLE001
+            log.error("No pude recargar %s: %s", nombre, error)
+    if "vigilancia" in recargados and vigilancia is not None:
+        ANTISPAM = vigilancia.AntiSpam()
+        RAID = vigilancia.AntiRaid()
+    if recargados:
+        log.info("Recargue sin reiniciar: %s", ", ".join(recargados))
+    return recargados
+
+
+async def _sincronizar_arbol() -> int:
+    total = 0
+    for gremio in client.guilds:
+        try:
+            tree.copy_global_to(guild=gremio)
+            total += len(await tree.sync(guild=gremio))
+        except Exception as error:  # noqa: BLE001
+            log.warning("No pude sincronizar en %s: %s", gremio.name, error)
+    return total
+
+
+@tasks.loop(seconds=45)
+async def aplicar_reinicio_pendiente() -> None:
+    """Reinicia en cuanto la musica para un segundo, sin cortar la cancion."""
+    global _REINICIO_PENDIENTE
+    if not _REINICIO_PENDIENTE:
+        return
+    if any(rep.esta_sonando() for rep in reproductores.values()):
+        return
+    _REINICIO_PENDIENTE = False
+    log.info("Aplico la actualizacion pendiente (no habia musica sonando)")
     for rep in reproductores.values():
         rep.guardar_estado()
     await _despedir_voz()
@@ -689,7 +764,11 @@ async def on_ready() -> None:
         _BANDEJA_LISTA = bandeja.iniciar(client)
     if panel is not None and not _PANEL_LISTO:
         _PANEL_LISTO = await panel.iniciar(
-            client, tree, recargar_plugins=recargar_plugins, reproductores=reproductores
+            client,
+            tree,
+            recargar_plugins=recargar_plugins,
+            recargar_modulos=recargar_calientes,
+            reproductores=reproductores,
         )
     if ajustes is not None and ajustes.en_mantenimiento():
         try:
@@ -752,6 +831,7 @@ async def on_ready() -> None:
         tarea_circulos.start()
     if not revisar_actualizaciones.is_running():
         revisar_actualizaciones.start()
+        aplicar_reinicio_pendiente.start()
     if not tarea_donadores.is_running():
         tarea_donadores.start()
     if not tarea_recordatorios.is_running():
@@ -2142,6 +2222,15 @@ async def comando_actualizar(interaction: discord.Interaction) -> None:
         await _responder(interaction,
             f"Hay una version nueva (`{remota}`) pero no pude instalarla. "
             "Fijate el mensaje en la consola del bot.")
+        return
+    if actualizar.caliente():
+        recargar_calientes()
+        total = await _sincronizar_arbol()
+        await _responder(
+            interaction,
+            f"Actualizado a `{remota}` sin reiniciar. "
+            f"Recargue {total} comandos y no corte la musica.",
+        )
         return
     await _responder(interaction, f"Actualizado a `{remota}`. Reiniciando...")
     for rep in reproductores.values():
