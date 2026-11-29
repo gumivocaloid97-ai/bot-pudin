@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import logging
 import os
@@ -13,6 +15,7 @@ import threading
 import webbrowser
 import time
 import tkinter as tk
+from tkinter import messagebox
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -236,6 +239,14 @@ class Ventana:
         self.prender(self.boton_actualizar, False)
         self.prender(self.boton_apagar, False)
 
+        herramientas = tk.Frame(envuelto, bg=FONDO)
+        herramientas.pack(fill="x", pady=(0, 14))
+        self.boton_diagnostico = self.boton(herramientas, "Diagnóstico", self.correr_diagnostico)
+        self.boton_limpiar = self.boton(herramientas, "Limpiar copias", self.correr_limpiar)
+        self.boton_empaquetar = self.boton(herramientas, "Empaquetar registros", self.correr_empaquetar)
+        self.boton_inicio = self.boton(herramientas, "Inicio automático", self.alternar_inicio)
+        self.actualizar_boton_inicio()
+
         caja_opciones = tk.Frame(envuelto, bg=PANEL, highlightbackground=BORDE, highlightthickness=1)
         caja_opciones.pack(fill="x", pady=(0, 14))
         guardados = leer_ajustes()
@@ -386,6 +397,16 @@ class Ventana:
                 pystray.MenuItem("Abrir la carpeta", accion(lambda: self.accion("carpeta", "Abrí la carpeta."))),
                 pystray.MenuItem("Abrir el registro", accion(self.ver_registros)),
                 pystray.Menu.SEPARATOR,
+                pystray.MenuItem(
+                    "Diagnóstico", accion(lambda: self.raiz.after(0, self.correr_diagnostico))
+                ),
+                pystray.MenuItem(
+                    "Empaquetar registros", accion(lambda: self.raiz.after(0, self.correr_empaquetar))
+                ),
+                pystray.MenuItem(
+                    "Inicio automático", accion(lambda: self.raiz.after(0, self.alternar_inicio))
+                ),
+                pystray.Menu.SEPARATOR,
                 pystray.MenuItem("Salir del panel", accion(lambda: self.raiz.after(0, self._salir))),
             )
             imagen = self._imagen_bandeja()
@@ -428,7 +449,7 @@ class Ventana:
             self._anotar_bandeja(f"no pude reiniciar el panel ({self._intentos_reinicio}): {error!r}")
             self._reiniciando = False
             if self._intentos_reinicio >= 3:
-                self.nota.configure(text="Cerrá el panel y abrí Pudin.bat para tomar la versión nueva.")
+                self.nota.configure(text="Cerrá el panel y volvé a abrir BotPudin.exe para tomar la versión nueva.")
 
     def revisar_icono(self) -> None:
         """Si el icono se cayo, devuelve la ventana en vez de dejarte sin nada."""
@@ -587,10 +608,124 @@ class Ventana:
         if self.viva():
             self.nota.configure(text=texto)
 
+    def _sin_consola(self, funcion, *args):
+        """Corre algo del proyecto con la salida capturada: la app no tiene consola."""
+        salida = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(salida):
+                resultado = funcion(*args)
+            return resultado, salida.getvalue()
+        except (Exception, SystemExit) as error:  # noqa: BLE001
+            log.warning("Fallo %s: %s", getattr(funcion, "__name__", funcion), error)
+            return None, f"{salida.getvalue()}\n{error!r}"
+
+    def _en_segundo_plano(self, trabajo, cuando_termina) -> None:
+        """Corre algo pesado sin congelar la ventana y avisa cuando termina."""
+
+        def correr() -> None:
+            resultado, texto = trabajo()
+            self.raiz.after(0, lambda: cuando_termina(resultado, texto))
+
+        threading.Thread(target=correr, name="herramienta", daemon=True).start()
+
+    def correr_diagnostico(self) -> None:
+        self.nota.configure(text="Revisando todo, dame unos segundos…")
+
+        def trabajo():
+            import diagnostico
+
+            return self._sin_consola(diagnostico.generar)
+
+        def listo(texto, detalle):
+            ruta = CARPETA / "diagnostico.txt"
+            self.nota.configure(text="Listo: abrí diagnostico.txt.")
+            abrir = getattr(os, "startfile", None)
+            if abrir is None or not ruta.exists():
+                self.nota.configure(text=f"Está en {ruta}")
+                return
+            try:
+                abrir(str(ruta))
+            except OSError:
+                self.nota.configure(text=f"Está en {ruta}")
+
+        self._en_segundo_plano(trabajo, listo)
+
+    def correr_limpiar(self) -> None:
+        if not messagebox.askyesno(
+            "Limpiar copias",
+            "Cierro todas las copias del bot que estén dando vueltas.\n"
+            "El bot vuelve a arrancar solo en unos segundos.\n\n¿Sigo?",
+        ):
+            return
+        self.nota.configure(text="Cerrando copias…")
+
+        def trabajo():
+            import limpiar
+
+            return self._sin_consola(limpiar.main)
+
+        def listo(_resultado, _detalle):
+            self.nota.configure(text="Listo: el bot vuelve solo en unos segundos.")
+
+        self._en_segundo_plano(trabajo, listo)
+
+    def correr_empaquetar(self) -> None:
+        self.nota.configure(text="Juntando los registros…")
+
+        def trabajo():
+            import empaquetar_registros
+
+            return self._sin_consola(empaquetar_registros.main)
+
+        def listo(codigo, detalle):
+            destino = CARPETA / "registros.zip"
+            if codigo == 0 and destino.exists():
+                self.nota.configure(text="Listo: registros.zip en la carpeta.")
+                try:
+                    subprocess.Popen(["explorer", "/select,", str(destino)])
+                except OSError:
+                    pass
+            else:
+                self.nota.configure(text="No había registros para juntar.")
+
+        self._en_segundo_plano(trabajo, listo)
+
+    def inicio_automatico_instalado(self) -> bool:
+        try:
+            import inicio
+
+            return (inicio.carpeta_inicio() / inicio.NOMBRE).exists()
+        except (Exception, SystemExit):  # noqa: BLE001
+            return False
+
+    def actualizar_boton_inicio(self) -> None:
+        try:
+            puesto = self.inicio_automatico_instalado()
+            self.boton_inicio.configure(
+                text="Quitar inicio automático" if puesto else "Inicio automático"
+            )
+        except (tk.TclError, AttributeError):
+            pass
+
+    def alternar_inicio(self) -> None:
+        import inicio
+
+        estaba = self.inicio_automatico_instalado()
+        _, detalle = self._sin_consola(inicio.quitar if estaba else inicio.instalar)
+        ahora = self.inicio_automatico_instalado()
+        if estaba and not ahora:
+            self.nota.configure(text="Listo: ya no arranca solo cuando prendas la PC.")
+        elif not estaba and ahora:
+            self.nota.configure(text="Listo: va a arrancar solo cuando prendas la PC.")
+        else:
+            motivo = detalle.strip().splitlines()[-1] if detalle.strip() else "no pude cambiarlo"
+            self.nota.configure(text=f"No pude cambiarlo: {motivo[:90]}")
+        self.actualizar_boton_inicio()
+
     def apagar(self) -> None:
         from tkinter import messagebox
 
-        if not messagebox.askyesno("Apagar", "¿Apagar el bot?\nDespués lo arrancás con Arrancar Bot.bat."):
+        if not messagebox.askyesno("Apagar", "¿Apagar el bot?\nDespués lo arrancás con el botón Arrancar el bot."):
             return
         self.accion("detener", "Apagando el bot…")
 
