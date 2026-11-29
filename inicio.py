@@ -42,7 +42,7 @@ def instalar() -> None:
     destino.write_text(contenido(), encoding="utf-8")
     print("  LISTO: el bot va a arrancar solo cuando prendas la PC.")
     print(f"  Archivo: {destino}")
-    print("  Para arrancarlo ahora, sin reiniciar: Arrancar Bot.bat")
+    print("  Para arrancarlo ahora, sin reiniciar: abrí BotPudin.exe")
 
 
 def quitar() -> None:
@@ -110,7 +110,7 @@ def arrancar(limpiar_apagado: bool = False) -> bool:
     if limpiar_apagado:
         (BASE / "detener.txt").unlink(missing_ok=True)
     elif (BASE / "detener.txt").exists():
-        print("  El bot esta apagado a pedido. Prendelo con Pudin.bat o Arrancar Bot.bat.")
+        print("  El bot esta apagado a pedido. Prendelo con BotPudin.exe.")
         return False
     if ocupado(47777) or ocupado(47778):
         print("  Ya hay un Bot Pudin andando. No arranco otro.")
