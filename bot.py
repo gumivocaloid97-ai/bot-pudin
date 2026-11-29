@@ -175,6 +175,16 @@ except ModuleNotFoundError:
     estilo = None
 
 try:
+    import respuestas
+except ModuleNotFoundError:
+    respuestas = None
+
+try:
+    import barrido
+except ModuleNotFoundError:
+    barrido = None
+
+try:
     import radio
 except ModuleNotFoundError:
     radio = None
@@ -271,6 +281,9 @@ def _portal_sin_presencias() -> bool:
 if not _portal_sin_presencias():
     intents.presences = True
 _HAY_PRESENCIAS = bool(intents.presences)
+
+if respuestas is not None:
+    respuestas.instalar()
 
 client = discord.Client(intents=intents)
 tree = app_commands.CommandTree(client)
@@ -469,6 +482,20 @@ async def aplicar_recompensas(member: discord.Member, nivel_anterior: int, nivel
                 f"{member.mention} llego al nivel **{nivel_requerido}** y desbloqueo el rol **{rol.name}**.",
                 allowed_mentions=discord.AllowedMentions(users=True),
             )
+
+
+@tasks.loop(minutes=60)
+async def tarea_barrido() -> None:
+    """Saca los mensajes viejos del bot de los canales comunes."""
+    if barrido is None or not barrido.activo():
+        return
+    gremio = _gremio_principal()
+    if gremio is None:
+        return
+    try:
+        await barrido.barrer(gremio)
+    except Exception as error:  # noqa: BLE001
+        log.warning("Fallo el barrido: %s", error)
 
 
 @tasks.loop(minutes=10)
@@ -913,6 +940,7 @@ async def on_ready() -> None:
             acomodar_edades=_acomodar_edades_pedido,
             cocinado=_cocinado_pedido,
             estilo=_estilo_pedido,
+            barrido=_barrido_pedido,
         )
         if not _PANEL_LISTO:
             # pasa al reiniciar: la copia vieja todavia tiene el puerto tomado
@@ -986,6 +1014,8 @@ async def on_ready() -> None:
         tarea_circulos.start()
     if not revisar_actualizaciones.is_running():
         revisar_actualizaciones.start()
+    if barrido is not None:
+        tarea_barrido.start()
         aplicar_reinicio_pendiente.start()
     if not tarea_donadores.is_running():
         tarea_donadores.start()
@@ -2330,6 +2360,26 @@ async def _cocinado_pedido(verbo: str) -> str:
     return "\n".join(lineas)
 
 
+async def _barrido_pedido(verbo: str) -> str:
+    """Consola del panel: 'barrido on|off|ya'."""
+    if barrido is None:
+        return "Falta barrido.py."
+    if verbo in ("on", "prender", "si"):
+        barrido.prender(True)
+        return "Barrido prendido: cada hora borra mis mensajes de mas de 24 horas."
+    if verbo in ("off", "apagar", "no"):
+        barrido.prender(False)
+        return "Barrido apagado."
+    if verbo in ("ya", "ahora", "correr"):
+        gremio = _gremio_principal()
+        if gremio is None:
+            return "No estoy en ningun servidor."
+        cuantos = await barrido.barrer(gremio, horas=0)
+        return f"Barri y borre {cuantos} mensajes."
+    estado = "prendido" if barrido.activo() else "apagado"
+    return f"Barrido {estado}. Usa: barrido on | off | ya"
+
+
 async def _estilo_pedido() -> str:
     """Consola del panel: 'estilo' vuelve a aplicar la tabla de nombres."""
     if estilo is None:
@@ -3336,6 +3386,28 @@ async def comando_rol(
         return
     await interaction.response.send_message(
         f"Listo, {cada.mention} quedo como **{cada.name}**.", ephemeral=True
+    )
+
+
+@tree.command(name="limpiar", description="Borra los mensajes que dejo el bot en este canal")
+@app_commands.describe(cantidad="Cuantos mensajes mirar hacia atras")
+@app_commands.default_permissions(manage_messages=True)
+async def comando_limpiar(
+    interaction: discord.Interaction, cantidad: int = 100
+) -> None:
+    if barrido is None:
+        await interaction.response.send_message("Falta barrido.py.", ephemeral=True)
+        return
+    if not es_pudines(interaction.guild):
+        await interaction.response.send_message(
+            "Esto anda solo en Pudines.", ephemeral=True
+        )
+        return
+    await interaction.response.defer(ephemeral=True)
+    cuantos = await barrido.limpiar_canal(interaction.channel, cantidad)
+    await interaction.followup.send(
+        f"Borre {cuantos} mensajes mios en {interaction.channel.mention}.",
+        ephemeral=True,
     )
 
 
