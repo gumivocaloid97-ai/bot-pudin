@@ -880,22 +880,14 @@ async def on_ready() -> None:
         if not _PANEL_LISTO:
             # pasa al reiniciar: la copia vieja todavia tiene el puerto tomado
             asyncio.create_task(_panel_con_reintentos())
-    if ajustes is not None and ajustes.en_mantenimiento():
-        try:
-            await client.change_presence(
-                activity=discord.Game(f"🔧 mantenimiento · v{version_actual()}"),
-                status=discord.Status.idle,
-            )
-        except Exception as error:  # noqa: BLE001
-            log.warning("No pude poner el estado de mantenimiento: %s", error)
-    else:
-        try:
-            await client.change_presence(
-                activity=discord.Game(f"v{version_actual()} · /ayuda"),
-                status=discord.Status.online,
-            )
-        except Exception as error:  # noqa: BLE001
-            log.warning("No pude poner la version en el estado: %s", error)
+    en_mantenimiento = ajustes is not None and ajustes.en_mantenimiento()
+    try:
+        await client.change_presence(
+            activity=discord.Game(texto_presencia()),
+            status=discord.Status.idle if en_mantenimiento else discord.Status.online,
+        )
+    except Exception as error:  # noqa: BLE001
+        log.warning("No pude poner la version en el estado: %s", error)
     if ia is not None:
         log.info("%s", ia.resumen())
     musica.anotar_cookies()
@@ -1622,7 +1614,7 @@ async def antes_de_voz() -> None:
 async def comando_version(interaction: discord.Interaction) -> None:
     embed = discord.Embed(
         title="Bot Pudin v2",
-        description=f"Version **{version_actual()}**",
+        description=f"**{version_actual()}**",
         color=0xF1C40F,
     )
     embed.add_field(name="Encendido hace", value=tiempo_encendido(), inline=True)
@@ -1867,6 +1859,13 @@ def version_actual() -> str:
         except OSError:
             _VERSION = "sin version"
     return _VERSION
+
+
+def texto_presencia() -> str:
+    """Lo que el bot muestra abajo del nombre."""
+    if ajustes is not None and ajustes.en_mantenimiento():
+        return f"🔧 mantenimiento · {version_actual()}"
+    return f"{version_actual()} · /ayuda"
 
 
 def tiempo_encendido() -> str:
@@ -2970,7 +2969,7 @@ async def comando_ayuda(interaction: discord.Interaction) -> None:
     )
     for nombre, lista in grupos.items():
         embed.add_field(name=nombre, value=_con_marcas(lista), inline=False)
-    embed.set_footer(text=f"Bot Pudin v2 · version {version_actual()}")
+    embed.set_footer(text=f"Bot Pudin v2 · {version_actual()}")
     await interaction.response.send_message(embed=embed)
 
 
