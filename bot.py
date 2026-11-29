@@ -624,7 +624,9 @@ async def on_ready() -> None:
     if bandeja is not None and not _BANDEJA_LISTA:
         _BANDEJA_LISTA = bandeja.iniciar(client)
     if panel is not None and not _PANEL_LISTO:
-        _PANEL_LISTO = await panel.iniciar(client, tree, recargar_plugins=recargar_plugins)
+        _PANEL_LISTO = await panel.iniciar(
+            client, tree, recargar_plugins=recargar_plugins, reproductores=reproductores
+        )
     if ajustes is not None and ajustes.en_mantenimiento():
         try:
             await client.change_presence(
