@@ -74,6 +74,9 @@ try:
 except ModuleNotFoundError:
     antibot = None
 
+# El control de bots es solo de Pudines: La Secta del Vicio no se toca.
+PUDINES_ID = 1575699459680112721
+
 try:
     import latencia
 except ModuleNotFoundError:
@@ -772,6 +775,8 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
             if que == "echar" and numero.isdigit():
                 fuera = []
                 for guild in cliente.guilds:
+                    if guild.id != PUDINES_ID:
+                        continue
                     miembro = guild.get_member(int(numero))
                     if miembro is None:
                         try:
@@ -791,6 +796,8 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
                 )
             lineas = []
             for guild in cliente.guilds:
+                if guild.id != PUDINES_ID:
+                    continue
                 bots = [m for m in guild.members if m.bot]
                 if not bots:
                     continue
@@ -799,7 +806,7 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
                     marca = "permitido" if bot.id in permitidos else "NO permitido"
                     lineas.append(f"   {bot} `{bot.id}` · {marca}")
             if not lineas:
-                return "no hay bots en los servidores"
+                return "no hay bots en Pudines (La Secta del Vicio no se toca)"
             lineas.append("para permitir: bots permitir <id> · para echar: bots echar <id>")
             return "\n".join(lineas)
         if verbo == "plugins":
