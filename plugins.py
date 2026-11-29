@@ -19,16 +19,51 @@ from __future__ import annotations
 
 import importlib.util
 import logging
+import re
 import sys
 import traceback
 from pathlib import Path
 
 CARPETA = Path(__file__).resolve().parent
 CARPETA_PLUGINS = CARPETA / "comandos"
+ARCHIVO_APAGADOS = CARPETA / "plugins-apagados.txt"
+NOMBRE_VALIDO = re.compile(r"^[A-Za-z0-9_-]{1,40}\.py$")
+TAMANO_MAXIMO = 256 * 1024
 
 log = logging.getLogger("pudin.plugins")
 
 _cargados: dict[str, dict] = {}
+
+
+def apagados() -> set[str]:
+    """Nombres de plugin que el usuario dejo apagados (sin el .py)."""
+    try:
+        return {
+            linea.strip()
+            for linea in ARCHIVO_APAGADOS.read_text(encoding="utf-8").splitlines()
+            if linea.strip()
+        }
+    except OSError:
+        return set()
+
+
+def _guardar_apagados(nombres: set[str]) -> None:
+    try:
+        ARCHIVO_APAGADOS.write_text("\n".join(sorted(nombres)) + "\n", encoding="utf-8")
+    except OSError as error:
+        log.warning("No pude guardar los plugins apagados: %s", error)
+
+
+def alternar(nombre: str) -> bool:
+    """Prende o apaga un plugin. Devuelve True si quedo prendido."""
+    nombres = apagados()
+    if nombre in nombres:
+        nombres.discard(nombre)
+        _guardar_apagados(nombres)
+        return True
+    nombres.add(nombre)
+    _guardar_apagados(nombres)
+    return False
 
 
 class Entorno:
@@ -58,6 +93,40 @@ def _comandos_del_arbol(tree) -> set[str]:
     return {comando.name for comando in tree.get_commands()}
 
 
+def instalar(nombre: str, contenido: bytes) -> Path:
+    """Guarda un plugin que subieron por el panel. Revisa nombre y sintaxis."""
+    if not NOMBRE_VALIDO.match(nombre or ""):
+        raise ValueError("el nombre tiene que ser algo como mi_plugin.py, sin espacios ni acentos")
+    if len(contenido) > TAMANO_MAXIMO:
+        raise ValueError("el archivo es muy grande (maximo 256 KB)")
+    try:
+        texto = contenido.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ValueError("el archivo no esta en UTF-8") from error
+    try:
+        compile(texto, nombre, "exec")
+    except SyntaxError as error:
+        raise ValueError(f"error de sintaxis en la linea {error.lineno}: {error.msg}") from error
+    CARPETA_PLUGINS.mkdir(exist_ok=True)
+    destino = CARPETA_PLUGINS / nombre
+    destino.write_text(texto, encoding="utf-8")
+    apagados_ahora = apagados()
+    if destino.stem in apagados_ahora:
+        alternar(destino.stem)
+    return destino
+
+
+def borrar(nombre: str) -> bool:
+    """Saca un plugin de la carpeta. No toca los archivos que no sean .py."""
+    if not NOMBRE_VALIDO.match(nombre or ""):
+        return False
+    archivo = CARPETA_PLUGINS / nombre
+    if not archivo.is_file():
+        return False
+    archivo.unlink()
+    return True
+
+
 def cargar_todos(entorno: Entorno, carpeta: Path | None = None) -> list[dict]:
     """Importa todos los plugins de la carpeta y devuelve como les fue."""
     carpeta = carpeta or CARPETA_PLUGINS
@@ -66,8 +135,15 @@ def cargar_todos(entorno: Entorno, carpeta: Path | None = None) -> list[dict]:
         carpeta.mkdir(exist_ok=True)
         return resultados
 
+    apagados_ahora = apagados() if carpeta == CARPETA_PLUGINS else set()
     for archivo in sorted(carpeta.glob("*.py")):
         if archivo.name.startswith("_"):
+            continue
+        if archivo.stem in apagados_ahora:
+            resultados.append({"nombre": archivo.stem, "archivo": archivo.name,
+                               "estado": "apagado", "error": "", "comandos": [],
+                               "descripcion": "apagado desde el panel"})
+            _cargados[archivo.stem] = resultados[-1]
             continue
         resultados.append(_cargar_uno(archivo, entorno))
     return resultados
