@@ -1843,6 +1843,14 @@ async def comando_contador(
     )
 
 
+async def _responder(interaction: discord.Interaction, texto: str) -> None:
+    """Contesta sin romper: si la interaccion vencio (10062), no ensucia el log."""
+    try:
+        await interaction.followup.send(texto, ephemeral=True)
+    except discord.HTTPException as error:
+        log.warning("No pude contestar el comando: %s", error)
+
+
 @tree.command(name="actualizar", description="Busca actualizaciones del bot ahora mismo")
 @app_commands.default_permissions(administrator=True)
 async def comando_actualizar(interaction: discord.Interaction) -> None:
@@ -1862,13 +1870,11 @@ async def comando_actualizar(interaction: discord.Interaction) -> None:
         return
     aplicado = await asyncio.to_thread(actualizar.buscar)
     if not aplicado:
-        await interaction.followup.send(
+        await _responder(interaction,
             f"Hay una version nueva (`{remota}`) pero no pude instalarla. "
-            "Fijate el mensaje en la consola del bot.",
-            ephemeral=True,
-        )
+            "Fijate el mensaje en la consola del bot.")
         return
-    await interaction.followup.send(f"Actualizado a `{remota}`. Reiniciando...", ephemeral=True)
+    await _responder(interaction, f"Actualizado a `{remota}`. Reiniciando...")
     for rep in reproductores.values():
         rep.guardar_estado()
     await _despedir_voz()
