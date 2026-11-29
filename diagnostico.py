@@ -143,6 +143,89 @@ def main() -> None:
         anotar(f"  no responde ({error!r})")
 
     anotar("")
+    anotar("--- servidor de Discord (solo lectura) ---")
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:8777/api/servidor", timeout=10) as respuesta:
+            foto = json.loads(respuesta.read().decode("utf-8"))
+    except Exception as error:  # noqa: BLE001
+        anotar(f"  no pude mirarlo ({error!r}): el bot tiene que estar andando")
+        foto = {"servidores": []}
+
+    for gremio in foto.get("servidores", []):
+        anotar("")
+        anotar(f"  {gremio['nombre']} (id {gremio['id']}) - {gremio['miembros']} miembros")
+        anotar(f"    verificacion: {gremio['verificacion']} | filtro de contenido: {gremio['filtro']}")
+        anotar(f"    @everyone administrador: {'SI (PELIGROSO)' if gremio['todos_administrador'] else 'no'}"
+               f" | gestiona servidor: {'SI' if gremio['todos_gestiona'] else 'no'}")
+        arriba = ", ".join(gremio["roles_arriba"]) or "ninguno"
+        anotar(f"    rol mas alto del bot: {gremio['rol_mas_alto_del_bot']} | roles ARRIBA del bot: {arriba}")
+
+        roles = gremio.get("roles", [])
+        lista = ", ".join(f"{rol['nombre']}({rol['posicion']})" for rol in roles)
+        anotar(f"    roles ({len(roles)}): {lista}")
+        con_admin = [rol["nombre"] for rol in roles if rol["administrador"]]
+        anotar(f"    con administrador: {', '.join(con_admin) or 'ninguno'}")
+
+        cerrados = [
+            canal
+            for canal in gremio["canales"]
+            if canal["tipo"] in ("voz", "escenario") and canal["todos_conecta"] is False
+        ]
+        anotar(f"    CANALES DE VOZ CERRADOS PARA @everyone: {len(cerrados)}")
+        for canal in cerrados:
+            anotar(f"      {canal['nombre']}  [{canal['tipo']}]  categoria: {canal['categoria'] or '(sin categoria)'}")
+        if not cerrados:
+            anotar("      (ninguno: todos los de voz se pueden usar)")
+
+        ocultos = [
+            canal["nombre"]
+            for canal in gremio["canales"]
+            if canal["tipo"] != "categoria" and canal["todos_ve"] is False
+        ]
+        anotar(f"    canales ocultos para @everyone ({len(ocultos)}): {', '.join(ocultos) or 'ninguno'}")
+
+        trabas = []
+        for canal in gremio["canales"]:
+            if canal["tipo"] == "categoria":
+                continue
+            fallas = []
+            if canal["ve"] is False:
+                fallas.append("no ve")
+            if canal["escribe"] is False:
+                fallas.append("no escribe")
+            if canal["conecta"] is False:
+                fallas.append("no conecta")
+            if fallas:
+                trabas.append(f"{canal['nombre']}: {', '.join(fallas)}")
+        anotar(f"    canales donde el BOT no puede ({len(trabas)}):")
+        for traba in trabas:
+            anotar(f"      {traba}")
+        if not trabas:
+            anotar("      (ninguno: el bot puede en todos)")
+
+        nombres = {}
+        for canal in gremio["canales"]:
+            if canal["tipo"] != "categoria":
+                nombres.setdefault(canal["nombre"], []).append(canal["tipo"])
+        repetidos = {nombre: tipos for nombre, tipos in nombres.items() if len(tipos) > 1}
+        anotar(f"    canales repetidos: {repetidos or 'ninguno'}")
+
+        anotar(f"    comandos: {len(gremio['comandos_servidor'])} en el servidor, "
+               f"{len(gremio['comandos_globales'])} globales")
+        if gremio["comandos_servidor"]:
+            anotar("      " + ", ".join(gremio["comandos_servidor"]))
+
+        anotar("    estructura:")
+        por_categoria = {}
+        for canal in gremio["canales"]:
+            if canal["tipo"] != "categoria":
+                por_categoria.setdefault(canal["categoria"] or "(sin categoria)", []).append(
+                    f"{canal['nombre']} [{canal['tipo']}]"
+                )
+        for categoria, hijos in por_categoria.items():
+            anotar(f"      {categoria}: {', '.join(hijos)}")
+
+    anotar("")
     anotar("--- bot.log (ultimas 40) ---")
     lineas.extend(cola(CARPETA / "bot.log"))
     anotar("")
