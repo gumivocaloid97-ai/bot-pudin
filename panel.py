@@ -325,7 +325,8 @@ def _ultimas_lineas(cantidad: int) -> list[str]:
     return texto.splitlines()[-cantidad:]
 
 
-async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None) -> bool:
+async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None,
+                  recargar_modulos=None) -> bool:
     """Prende el panel. Si el puerto esta ocupado o falta aiohttp, el bot sigue igual."""
     try:
         from aiohttp import web
@@ -866,6 +867,7 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
         if verbo == "recargar":
             if arbol is None:
                 return "No tengo el arbol de comandos."
+            modulos = recargar_modulos() if recargar_modulos else []
             total = 0
             for gremio in cliente.guilds:
                 try:
@@ -873,7 +875,10 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
                     total += len(await arbol.sync(guild=gremio))
                 except Exception as error:  # noqa: BLE001
                     return f"Fallo en {gremio.name}: {error}"
-            return f"Recargue {total} comandos."
+            hecho = f"Recargue {total} comandos"
+            if modulos:
+                hecho += f" y los modulos {', '.join(modulos)}"
+            return hecho + ". Lo que pide reinicio: bot.py, musica.py, panel.py."
         if verbo == "comandos":
             if arbol is None:
                 return "No tengo el arbol de comandos."
