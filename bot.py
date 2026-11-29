@@ -484,7 +484,7 @@ async def aplicar_recompensas(member: discord.Member, nivel_anterior: int, nivel
             )
 
 
-@tasks.loop(minutes=60)
+@tasks.loop(hours=6)
 async def tarea_barrido() -> None:
     """Saca los mensajes viejos del bot de los canales comunes."""
     if barrido is None or not barrido.activo():
@@ -496,6 +496,12 @@ async def tarea_barrido() -> None:
         await barrido.barrer(gremio)
     except Exception as error:  # noqa: BLE001
         log.warning("Fallo el barrido: %s", error)
+
+
+@tarea_barrido.before_loop
+async def antes_del_barrido() -> None:
+    await client.wait_until_ready()
+    await asyncio.sleep(180)
 
 
 @tasks.loop(minutes=10)
@@ -2366,10 +2372,18 @@ async def _barrido_pedido(verbo: str) -> str:
         return "Falta barrido.py."
     if verbo in ("on", "prender", "si"):
         barrido.prender(True)
-        return "Barrido prendido: cada hora borra mis mensajes de mas de 24 horas."
+        return "Barrido prendido: cada 6 horas borra mis mensajes de mas de 24 horas."
     if verbo in ("off", "apagar", "no"):
         barrido.prender(False)
         return "Barrido apagado."
+    if verbo in ("ver", "revisar", "mirar"):
+        gremio = _gremio_principal()
+        if gremio is None:
+            return "No estoy en ningun servidor."
+        detalle = await barrido.revisar(gremio)
+        if not detalle:
+            return "No hay nada para borrar."
+        return "Boraria en:\n" + "\n".join(detalle)
     if verbo in ("ya", "ahora", "correr"):
         gremio = _gremio_principal()
         if gremio is None:
@@ -2377,7 +2391,7 @@ async def _barrido_pedido(verbo: str) -> str:
         cuantos = await barrido.barrer(gremio, horas=0)
         return f"Barri y borre {cuantos} mensajes."
     estado = "prendido" if barrido.activo() else "apagado"
-    return f"Barrido {estado}. Usa: barrido on | off | ya"
+    return f"Barrido {estado}. Usa: barrido on | off | ver | ya"
 
 
 async def _estilo_pedido() -> str:
