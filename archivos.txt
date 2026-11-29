@@ -2,6 +2,7 @@
 # La lista la manda el servidor: si agrego uno nuevo, lo pongo aca.
 bot.py
 antibot.py
+cuentas.py
 musica.py
 niveles.py
 salud.py
