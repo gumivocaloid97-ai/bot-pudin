@@ -196,7 +196,7 @@ def iniciar(cliente) -> bool:
         return envoltura
 
     def en_el_bot(corrutina) -> None:
-        asyncio.run_coroutine_threadsafe(corrotina, cliente.loop)
+        asyncio.run_coroutine_threadsafe(corrutina, cliente.loop)
 
     async def reiniciar() -> None:
         log.info("Reinicio pedido desde el icono")
