@@ -56,7 +56,9 @@ def _lineas(nombres, descs, maximo=4000) -> str:
     return armado[:maximo]
 
 
-def embeds(arbol, niveles, titulo: str, pie: str, plugins_modulo=None) -> list[discord.Embed]:
+def embeds(
+    arbol, niveles, titulo: str, pie: str, plugins_modulo=None, version: str = ""
+) -> list[discord.Embed]:
     """Un embed por categoria, con los comandos de esos niveles."""
     descs = descripciones(arbol)
     salida = []
@@ -87,11 +89,11 @@ def embeds(arbol, niveles, titulo: str, pie: str, plugins_modulo=None) -> list[d
 
     if salida:
         salida[0].description = f"{titulo}\n\n{salida[0].description}"[:4000]
-        salida[-1].set_footer(text=pie)
+        salida[-1].set_footer(text=f"{pie} · v{version}" if version else pie)
     return salida[:10]
 
 
-def embeds_publicos(arbol, plugins_modulo=None) -> list[discord.Embed]:
+def embeds_publicos(arbol, plugins_modulo=None, version: str = "") -> list[discord.Embed]:
     """Lo que ve cualquiera en #comandos."""
     return embeds(
         arbol,
@@ -99,16 +101,19 @@ def embeds_publicos(arbol, plugins_modulo=None) -> list[discord.Embed]:
         "**Estos los puede usar cualquiera.**",
         "Si sos del staff, mirá el canal de staff",
         plugins_modulo,
+        version,
     )
 
 
-def embeds_staff(arbol) -> list[discord.Embed]:
+def embeds_staff(arbol, version: str = "") -> list[discord.Embed]:
     """Lo que ve el equipo en #staff: moderacion y Dios Pudin."""
     return embeds(
         arbol,
         {permisos.MOD, permisos.DIOS},
         "**Estos son para el equipo.**\n🛡️ moderación · 🔒 solo Dios Pudin",
         "Bot Pudin · si falta algo, avisale a Dios Pudin",
+        None,
+        version,
     )
 
 
