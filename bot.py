@@ -248,8 +248,22 @@ intents.message_content = True
 intents.voice_states = True
 intents.bans = True
 # Sin Presence Intent Discord informa a todos como desconectados y el rol de
-# "Cocinado Pudines" terminaria puesto en todo el servidor.
-if os.environ.get("PUDIN_SIN_PRESENCIAS") != "1":
+# "Cocinado Pudines" terminaria puesto en todo el servidor. Cuando el portal lo
+# rechaza se deja una marca con fecha: vence sola, asi el proximo arranque vuelve
+# a intentar en vez de quedarse apagado para siempre.
+MARCA_SIN_PRESENCIAS = Path(__file__).resolve().parent / "sin_presencias.txt"
+VIGENCIA_MARCA = 600
+
+
+def _portal_sin_presencias() -> bool:
+    try:
+        edad = time.time() - MARCA_SIN_PRESENCIAS.stat().st_mtime
+    except OSError:
+        return False
+    return edad < VIGENCIA_MARCA
+
+
+if not _portal_sin_presencias():
     intents.presences = True
 _HAY_PRESENCIAS = bool(intents.presences)
 
@@ -847,6 +861,11 @@ async def on_ready() -> None:
             log.warning("Seguridad: %s", aviso)
     await _publicar_guias_iniciales()
     await _refrescar_guias()
+    if _HAY_PRESENCIAS:
+        try:
+            MARCA_SIN_PRESENCIAS.unlink()
+        except OSError:
+            pass
     await _cocinado_pasar_lista()
     if antibot is not None:
         antibot.sembrar(client.user.id, client.user.name)
@@ -1656,6 +1675,11 @@ async def comando_version(interaction: discord.Interaction) -> None:
         value="andando en http://127.0.0.1:8777" if _PANEL_LISTO else "sin panel",
         inline=False,
     )
+    embed.add_field(
+        name="Presencia",
+        value="activa" if _HAY_PRESENCIAS else "apagada (falta el permiso)",
+        inline=True,
+    )
     embed.set_footer(text="Se actualiza sola desde GitHub al arrancar")
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
@@ -2234,24 +2258,45 @@ async def _cocinado_pasar_lista() -> None:
 
 
 async def _cocinado_pedido(verbo: str) -> str:
-    """Consola del panel: 'cocinado' pasa lista, 'cocinado quitar' saca el rol."""
+    """Consola del panel: 'cocinado' pasa lista y muestra el estado, 'quitar' limpia."""
     if cocinado is None:
         return "Falta cocinado.py."
-    if not _HAY_PRESENCIAS:
-        return (
-            "Falta el Presence Intent: portal de Discord, Bot, Privileged Gateway "
-            "Intents, tildá Presence Intent, guardá y reiniciá el bot."
-        )
     gremio = _gremio_principal()
     if gremio is None:
         return "No estoy en ningun servidor."
+
     if verbo == "quitar":
         cuantos = await cocinado.limpiar(gremio)
         return f"Le saque el rol a {cuantos}."
+
+    lineas = [f"Permiso de presencia: {'activo' if _HAY_PRESENCIAS else 'APAGADO'}"]
+    cada = cocinado.rol(gremio)
+    lineas.append(f"Rol: {'existe' if cada is not None else 'NO existe'}")
+    desconectados = [
+        miembro for miembro in gremio.members
+        if not miembro.bot and miembro.status == discord.Status.offline
+    ]
+    lineas.append(
+        f"Miembros: {len(gremio.members)} ({len(desconectados)} desconectados)"
+    )
+    if cada is not None:
+        lineas.append(f"Con el rol: {sum(1 for m in gremio.members if cada in m.roles)}")
+        lineas.append(f"Mostrar por separado: {'si' if cada.hoist else 'NO'}")
+        lineas.append(f"Posicion: {cada.position}")
+
+    if not _HAY_PRESENCIAS:
+        lineas.append(
+            "El bot arranco sin el permiso. Cerra la ventana del bot y abrila de "
+            "nuevo (no alcanza con reiniciar desde el panel)."
+        )
+        return "\n".join(lineas)
+
     datos = await cocinado.pasar_lista(gremio)
     if "error" in datos:
-        return str(datos["error"])
-    return f"{datos['rol']}: {datos['puestos']} puestos, {datos['sacados']} sacados"
+        lineas.append(f"Error: {datos['error']}")
+        return "\n".join(lineas)
+    lineas.append(f"Puestos: {datos['puestos']} | Sacados: {datos['sacados']}")
+    return "\n".join(lineas)
 
 
 async def _acomodar_edades_pedido() -> str:
@@ -3380,7 +3425,10 @@ if __name__ == "__main__":
             "El portal de Discord no tiene habilitado Presence Intent: arranco sin el "
             "y dejo apagado el rol de los desconectados"
         )
-        os.environ["PUDIN_SIN_PRESENCIAS"] = "1"
+        try:
+            MARCA_SIN_PRESENCIAS.write_text(str(int(time.time())), encoding="utf-8")
+        except OSError:
+            pass
         actualizar.reiniciar()
     finally:
         if bandeja is not None:
