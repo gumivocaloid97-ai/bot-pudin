@@ -1121,7 +1121,6 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
         return respuesta
 
     aplicacion = web.Application(middlewares=[candado])
-    aplicacion["vigia"] = asyncio.create_task(_vigilar_accesos())
     _APP["aplicacion"] = aplicacion
     aplicacion["cliente"] = cliente
     aplicacion.router.add_get("/", pagina)
@@ -1162,5 +1161,6 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
         log.warning("El panel no pudo abrir el puerto %s: %s", PUERTO, error)
         await servidor.cleanup()
         return False
+    aplicacion["vigia"] = asyncio.create_task(_vigilar_accesos())
     log.info("Panel listo en http://127.0.0.1:%s", PUERTO)
     return True
