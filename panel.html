@@ -6,72 +6,139 @@
 <title>Bot Pudin v2 · Panel</title>
 <style>
   :root{
-    --fondo:#101216; --panel:#181b21; --panel2:#1f232b; --borde:#2a2f39;
-    --texto:#e8eaee; --tenue:#8b93a1; --caramelo:#f6c48a; --naranja:#e0a25c;
-    --verde:#3ecf8e; --amarillo:#f5a623; --rojo:#e5484d; --azul:#5aa9e6;
+    --fondo:#0e1014; --panel:#161a20; --panel2:#1d222a; --borde:#282e38;
+    --texto:#e9ecf1; --tenue:#8b93a1; --caramelo:#f6c48a;
+    --verde:#3ddc97; --amarillo:#f5b73d; --rojo:#ff5c62; --azul:#5aa9e6;
+    --sombra:0 10px 30px rgba(0,0,0,.35);
+  }
+  html[data-tema="claro"]{
+    --fondo:#f2f4f7; --panel:#ffffff; --panel2:#eef1f6; --borde:#d8dee8;
+    --texto:#161a20; --tenue:#5f6875; --caramelo:#b8792f;
+    --verde:#12a06a; --amarillo:#c98a06; --rojo:#d63b41; --azul:#2f7fc4;
+    --sombra:0 10px 30px rgba(20,30,50,.10);
   }
   *{box-sizing:border-box}
   body{
-    margin:0; background:radial-gradient(1200px 600px at 20% -10%, #23262e 0%, var(--fondo) 55%);
-    color:var(--texto); font:15px/1.5 "Segoe UI",system-ui,-apple-system,sans-serif;
-    min-height:100vh;
+    margin:0; background:var(--fondo); color:var(--texto);
+    font:15px/1.5 "Segoe UI",system-ui,-apple-system,sans-serif;
+    min-height:100vh; transition:background .2s ease, color .2s ease;
   }
-  .envuelto{max-width:1040px; margin:0 auto; padding:26px 22px 40px}
-  header{display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:22px}
+  .envuelto{max-width:1080px; margin:0 auto; padding:24px 20px 44px}
+  header{display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:18px}
   .logo{
     width:46px;height:46px;border-radius:14px;display:grid;place-items:center;
     background:linear-gradient(160deg,#3a2d22,#241d18); border:1px solid #4a3628;
   }
-  .logo img{display:block;image-rendering:auto}
-  h1{font-size:20px;margin:0;letter-spacing:.2px}
+  h1{font-size:19px;margin:0;letter-spacing:.2px}
   .sub{color:var(--tenue);font-size:13px}
   .chip{
     font-size:12px;padding:4px 10px;border-radius:999px;border:1px solid var(--borde);
     color:var(--tenue);background:var(--panel);font-variant-numeric:tabular-nums;
   }
-  .estado{margin-left:auto;display:flex;align-items:center;gap:9px;padding:8px 14px;border-radius:999px;
-    background:var(--panel);border:1px solid var(--borde);font-size:13px;font-weight:600}
-  .punto{width:9px;height:9px;border-radius:50%;background:var(--tenue)}
-  .punto.vivo{background:var(--verde);box-shadow:0 0 0 0 rgba(62,207,142,.6);animation:lata 2s infinite}
-  .punto.medio{background:var(--amarillo)}
+  .semaforo{
+    margin-left:auto;display:flex;align-items:center;gap:10px;padding:8px 16px;border-radius:999px;
+    background:var(--panel);border:1px solid var(--borde);font-size:13px;font-weight:650;
+    box-shadow:var(--sombra);
+  }
+  .punto{width:13px;height:13px;border-radius:50%;background:var(--tenue);flex:none}
+  .punto.vivo{background:var(--verde);box-shadow:0 0 0 0 rgba(61,220,151,.55);animation:lata 2s infinite}
+  .punto.medio{background:var(--amarillo);animation:lata 1.4s infinite}
   .punto.muerto{background:var(--rojo)}
-  @keyframes lata{70%{box-shadow:0 0 0 9px rgba(62,207,142,0)}100%{box-shadow:0 0 0 0 rgba(62,207,142,0)}}
+  @keyframes lata{70%{box-shadow:0 0 0 10px rgba(61,220,151,0)}100%{box-shadow:0 0 0 0 rgba(61,220,151,0)}}
+  .tema{width:40px;height:40px;padding:0;border-radius:12px;display:grid;place-items:center;font-size:17px}
+
+  nav.pestanas{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:18px;
+    background:var(--panel);border:1px solid var(--borde);border-radius:14px;padding:6px}
+  nav.pestanas button{
+    flex:1 1 auto;background:transparent;border:0;border-radius:10px;padding:9px 14px;
+    color:var(--tenue);font-weight:600;
+  }
+  nav.pestanas button:hover{background:var(--panel2);color:var(--texto)}
+  nav.pestanas button.activo{background:var(--panel2);color:var(--texto);box-shadow:inset 0 0 0 1px var(--borde)}
+
   .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px}
   .tarjeta{background:var(--panel);border:1px solid var(--borde);border-radius:14px;padding:14px 16px}
   .tarjeta .rotulo{font-size:11px;text-transform:uppercase;letter-spacing:.9px;color:var(--tenue);margin-bottom:6px}
   .tarjeta .valor{font-size:23px;font-weight:650;font-variant-numeric:tabular-nums}
   .tarjeta .detalle{font-size:12px;color:var(--tenue);margin-top:2px}
+
   .acciones{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px}
   button{
     font:inherit;font-size:14px;font-weight:600;color:var(--texto);cursor:pointer;
-    background:var(--panel2);border:1px solid var(--borde);border-radius:11px;padding:10px 16px;
+    background:var(--panel2);border:1px solid var(--borde);border-radius:12px;padding:10px 16px;
     transition:transform .06s ease, background .15s ease, border-color .15s ease;
   }
-  button:hover{background:#262b34;border-color:#39404c}
+  button:hover{border-color:var(--azul)}
   button:active{transform:translateY(1px)}
-  button:disabled{opacity:.5;cursor:not-allowed}
+  button:disabled{opacity:.45;cursor:not-allowed}
   button.principal{background:linear-gradient(180deg,#4a3728,#33261c);border-color:#5d4330;color:#f8d5a8}
-  button.principal:hover{background:linear-gradient(180deg,#573f2d,#3b2b1f)}
   button.peligro{color:#ffb3b5;border-color:#4a2b2e;background:#2a1c1e}
-  button.peligro:hover{background:#362325}
-  .consola{border:1px solid var(--borde);border-radius:14px;overflow:hidden;background:#0c0e11}
-  .consola header{display:flex;align-items:center;gap:10px;padding:11px 15px;margin:0;background:var(--panel);border-bottom:1px solid var(--borde)}
+  html[data-tema="claro"] button.peligro{color:#a5282d;background:#fdeaea;border-color:#f3c3c5}
+  button.bien{background:rgba(61,220,151,.12);border-color:rgba(61,220,151,.45);color:var(--verde)}
+  html[data-tema="claro"] button.bien{background:#e7f8f0;color:#0d7a51}
+
+  .panelcito{background:var(--panel);border:1px solid var(--borde);border-radius:14px;padding:16px;margin-bottom:18px}
+  .panelcito h2{font-size:12px;text-transform:uppercase;letter-spacing:.9px;color:var(--tenue);margin:0 0 12px}
+
+  .interruptor{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
+  .interruptor .texto{font-size:14px}
+  .interruptor .texto small{display:block;color:var(--tenue);font-size:12px;margin-top:2px}
+  .switch{position:relative;width:54px;height:30px;flex:none}
+  .switch input{opacity:0;width:0;height:0}
+  .switch span{
+    position:absolute;inset:0;border-radius:999px;background:var(--panel2);
+    border:1px solid var(--borde);cursor:pointer;transition:background .18s ease;
+  }
+  .switch span::after{
+    content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;
+    background:var(--tenue);transition:transform .18s ease, background .18s ease;
+  }
+  .switch input:checked + span{background:rgba(245,183,61,.20);border-color:var(--amarillo)}
+  .switch input:checked + span::after{transform:translateX(24px);background:var(--amarillo)}
+
+  .consola{border:1px solid var(--borde);border-radius:14px;overflow:hidden;background:var(--fondo)}
+  .consola header{display:flex;align-items:center;gap:10px;padding:11px 15px;margin:0;
+    background:var(--panel);border-bottom:1px solid var(--borde)}
   .consola header span{font-size:12px;text-transform:uppercase;letter-spacing:.9px;color:var(--tenue);font-weight:600}
   .consola header .chip{margin-left:auto}
   #log{
-    height:clamp(240px, calc(100vh - 470px), 620px);overflow:auto;padding:12px 15px;margin:0;
+    height:clamp(260px, calc(100vh - 420px), 640px);overflow:auto;padding:12px 15px;margin:0;
     font:12.5px/1.6 "Cascadia Mono",Consolas,"Courier New",monospace;white-space:pre-wrap;word-break:break-word;
   }
   #log .hora{color:#5c6470}
   #log .info{color:#a9b2c0}
   #log .aviso{color:#f5c56b}
   #log .error{color:#ff8b8e}
+  html[data-tema="claro"] #log .info{color:#3a4450}
+  html[data-tema="claro"] #log .aviso{color:#9a6a00}
+  html[data-tema="claro"] #log .error{color:#b32227}
+  .buscador{display:flex;gap:8px;flex-wrap:wrap;padding:11px 15px;border-bottom:1px solid var(--borde);background:var(--panel)}
+  .buscador input, .buscador select, .consolita input{
+    font:inherit;font-size:13.5px;color:var(--texto);background:var(--panel2);
+    border:1px solid var(--borde);border-radius:10px;padding:8px 12px;
+  }
+  .buscador input{flex:1 1 220px}
+  .buscador input:focus, .consolita input:focus{outline:2px solid rgba(90,169,230,.35);border-color:var(--azul)}
+
+  .consolita{display:flex;gap:8px}
+  .consolita input{flex:1}
+  #salida{font:12.5px/1.6 "Cascadia Mono",Consolas,monospace;margin:10px 0 0;color:var(--verde);white-space:pre-wrap}
+
+  .lista-comandos{display:grid;gap:8px;max-height:62vh;overflow:auto}
+  .fila-comando{display:flex;align-items:center;gap:12px;padding:10px 14px;border:1px solid var(--borde);
+    border-radius:12px;background:var(--panel2)}
+  .fila-comando .nombre{font-family:"Cascadia Mono",Consolas,monospace;font-weight:600;min-width:150px}
+  .fila-comando .desc{color:var(--tenue);font-size:13px;flex:1}
+  .fila-comando.apagado{opacity:.55}
+
   .pie{margin-top:16px;font-size:12px;color:var(--tenue);display:flex;gap:14px;flex-wrap:wrap}
   .servidores{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
-  .servidor{font-size:12.5px;color:#cfd5de;background:var(--panel);border:1px solid var(--borde);
+  .servidor{font-size:12.5px;color:var(--texto);background:var(--panel);border:1px solid var(--borde);
     border-radius:10px;padding:7px 12px;display:flex;gap:8px;align-items:center}
   .servidor b{color:var(--caramelo);font-weight:600;font-variant-numeric:tabular-nums}
-  .aviso-suelto{font-size:13px;color:var(--amarillo);margin:-6px 0 16px}
+  .barras{display:flex;align-items:flex-end;gap:3px;height:56px;margin-top:10px}
+  .barras i{flex:1;background:linear-gradient(180deg,var(--verde),rgba(61,220,151,.25));border-radius:3px 3px 0 0;min-height:2px}
+  [hidden]{display:none !important}
 </style>
 </head>
 <body>
@@ -83,45 +150,135 @@
       <div class="sub" id="usuario">Panel de control · solo esta PC</div>
     </div>
     <span class="chip" id="version">v—</span>
-    <div class="estado"><span class="punto" id="punto"></span><span id="texto-estado">Conectando…</span></div>
+    <div class="semaforo"><span class="punto" id="punto"></span><span id="texto-estado">Conectando…</span></div>
+    <button class="tema" id="tema" title="Cambiar tema">🌙</button>
   </header>
 
-  <section class="stats">
-    <div class="tarjeta"><div class="rotulo">Servidores</div><div class="valor" id="servidores">—</div><div class="detalle">en total</div></div>
-    <div class="tarjeta"><div class="rotulo">Miembros</div><div class="valor" id="miembros">—</div><div class="detalle">sumados</div></div>
-    <div class="tarjeta"><div class="rotulo">Comandos</div><div class="valor" id="comandos">—</div><div class="detalle">disponibles</div></div>
-    <div class="tarjeta"><div class="rotulo">En línea</div><div class="valor" id="uptime">—</div><div class="detalle" id="desde">—</div></div>
-    <div class="tarjeta"><div class="rotulo">Latencia</div><div class="valor" id="ping">—</div><div class="detalle" id="detalle-ping">a Discord</div></div>
-  </section>
+  <nav class="pestanas">
+    <button data-pestana="general" class="activo">🏠 General</button>
+    <button data-pestana="stats">📊 Estadísticas</button>
+    <button data-pestana="logs">📄 Registros</button>
+    <button data-pestana="comandos">⌨️ Comandos</button>
+  </nav>
 
-  <div class="servidores" id="lista-servidores"></div>
+  <div id="pestana-general">
+    <section class="stats">
+      <div class="tarjeta"><div class="rotulo">Servidores</div><div class="valor" id="servidores">—</div><div class="detalle">en total</div></div>
+      <div class="tarjeta"><div class="rotulo">Miembros</div><div class="valor" id="miembros">—</div><div class="detalle">sumados</div></div>
+      <div class="tarjeta"><div class="rotulo">Comandos</div><div class="valor" id="comandos">—</div><div class="detalle">disponibles</div></div>
+      <div class="tarjeta"><div class="rotulo">En línea</div><div class="valor" id="uptime">—</div><div class="detalle" id="desde">—</div></div>
+      <div class="tarjeta"><div class="rotulo">Latencia</div><div class="valor" id="ping">—</div><div class="detalle" id="detalle-ping">a Discord</div></div>
+    </section>
 
-  <section class="acciones">
-    <button class="principal" onclick="accion('reiniciar')">Reiniciar</button>
-    <button onclick="accion('actualizar')">Buscar actualización</button>
-    <button onclick="accion('carpeta')">Abrir la carpeta</button>
-    <button onclick="accion('registro')">Abrir bot.log</button>
-    <button class="peligro" onclick="accion('detener')">Apagar el bot</button>
-  </section>
+    <div class="servidores" id="lista-servidores"></div>
 
-  <section class="consola">
-    <header><span>Registro en vivo</span><span class="chip" id="lineas">—</span></header>
-    <pre id="log"></pre>
-  </section>
+    <section class="acciones">
+      <button class="principal" onclick="accion('reiniciar')">▶️ Reiniciar</button>
+      <button onclick="accion('actualizar')">⬇️ Buscar actualización</button>
+      <button onclick="accion('carpeta')">📁 Abrir la carpeta</button>
+      <button onclick="accion('registro')">📄 Abrir bot.log</button>
+      <button class="bien" onclick="recargar()">🔄 Recargar comandos</button>
+      <button onclick="copiarInvitacion()">🔗 Copiar invitación</button>
+      <button class="peligro" onclick="accion('detener')">⏹️ Apagar el bot</button>
+    </section>
 
-  <div class="pie">
-    <span id="nota">Se actualiza solo cada 2 segundos.</span>
-    <span id="actualizado">—</span>
-    <span>bot.log</span>
+    <section class="panelcito">
+      <h2>Modo mantenimiento</h2>
+      <div class="interruptor">
+        <div class="texto">Pausar el bot sin apagarlo
+          <small>Queda conectado, pero no atiende comandos (el filtro de palabras sigue andando).</small>
+        </div>
+        <label class="switch"><input type="checkbox" id="mantenimiento"><span></span></label>
+      </div>
+    </section>
+
+    <section class="panelcito">
+      <h2>Consola rápida</h2>
+      <div class="consolita">
+        <input id="orden" placeholder="estado · say hola · anuncio texto · mantenimiento on · ayuda">
+        <button onclick="mandarOrden()">Ejecutar</button>
+      </div>
+      <pre id="salida"></pre>
+    </section>
+  </div>
+
+  <div id="pestana-stats" hidden>
+    <section class="stats">
+      <div class="tarjeta"><div class="rotulo">CPU del bot</div><div class="valor" id="cpu">—</div><div class="detalle">del proceso</div></div>
+      <div class="tarjeta"><div class="rotulo">Memoria</div><div class="valor" id="ram">—</div><div class="detalle">RAM en uso</div></div>
+      <div class="tarjeta"><div class="rotulo">Hilos</div><div class="valor" id="hilos">—</div><div class="detalle">tareas activas</div></div>
+      <div class="tarjeta"><div class="rotulo">Latencia</div><div class="valor" id="ping2">—</div><div class="detalle">a Discord</div></div>
+    </section>
+    <section class="panelcito">
+      <h2>Latencia de los últimos segundos</h2>
+      <div class="barras" id="grafico"></div>
+      <div class="pie"><span>Se actualiza solo cada 3 segundos.</span></div>
+    </section>
+    <section class="panelcito">
+      <h2>Resumen</h2>
+      <pre id="resumen" style="margin:0;font:13px/1.7 'Cascadia Mono',Consolas,monospace;white-space:pre-wrap"></pre>
+    </section>
+  </div>
+
+  <div id="pestana-logs" hidden>
+    <section class="consola">
+      <header><span>Registro en vivo</span><span class="chip" id="lineas">—</span></header>
+      <div class="buscador">
+        <input id="buscar" placeholder="Buscar en los registros (ej: ERROR, ban, musica)">
+        <select id="cantidad">
+          <option value="150">150 líneas</option>
+          <option value="500">500 líneas</option>
+          <option value="1000">1000 líneas</option>
+          <option value="2000">2000 líneas</option>
+        </select>
+        <button onclick="bajarRegistro()">⬇️ Exportar .log</button>
+      </div>
+      <pre id="log"></pre>
+    </section>
+    <div class="pie"><span id="nota">Se actualiza solo cada 3 segundos.</span><span id="actualizado">—</span><span>bot.log</span></div>
+  </div>
+
+  <div id="pestana-comandos" hidden>
+    <section class="panelcito">
+      <h2>Todos los comandos · prendé o apagá cada uno</h2>
+      <div class="lista-comandos" id="lista-comandos"></div>
+    </section>
   </div>
 </div>
 
 <script>
 const $ = (id) => document.getElementById(id);
 let primeraVez = true;
+let pestana = "general";
+const latencias = [];
+
+const guardado = localStorage.getItem("tema");
+if (guardado === "claro") document.documentElement.dataset.tema = "claro";
+function pintarBotonTema() {
+  $("tema").textContent = document.documentElement.dataset.tema === "claro" ? "☀️" : "🌙";
+}
+$("tema").onclick = () => {
+  const claro = document.documentElement.dataset.tema === "claro";
+  document.documentElement.dataset.tema = claro ? "oscuro" : "claro";
+  localStorage.setItem("tema", claro ? "oscuro" : "claro");
+  pintarBotonTema();
+};
+pintarBotonTema();
+
+document.querySelectorAll("nav.pestanas button").forEach((boton) => {
+  boton.onclick = () => {
+    pestana = boton.dataset.pestana;
+    document.querySelectorAll("nav.pestanas button").forEach((b) => b.classList.toggle("activo", b === boton));
+    ["general", "stats", "logs", "comandos"].forEach((cual) => {
+      $("pestana-" + cual).hidden = cual !== pestana;
+    });
+    if (pestana === "comandos") cargarComandos();
+    if (pestana === "logs") registro();
+  };
+});
 
 function escapar(t) {
-  return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 function pintarLinea(linea) {
@@ -135,8 +292,7 @@ function humano(segundos) {
   if (segundos < 60) return `${Math.floor(segundos)}s`;
   if (segundos < 3600) return `${Math.floor(segundos / 60)}m ${Math.floor(segundos % 60)}s`;
   if (segundos < 86400) return `${Math.floor(segundos / 3600)}h ${Math.floor((segundos % 3600) / 60)}m`;
-  const dias = Math.floor(segundos / 86400);
-  return `${dias}d ${Math.floor((segundos % 86400) / 3600)}h`;
+  return `${Math.floor(segundos / 86400)}d ${Math.floor((segundos % 86400) / 3600)}h`;
 }
 
 async function estado() {
@@ -154,13 +310,18 @@ async function estado() {
     $("desde").textContent = d.desde || "—";
     $("ping").textContent = d.ping ? d.ping + " ms" : "—";
     $("detalle-ping").textContent = "a Discord · bucle " + (d.bucle ?? 0).toFixed(0) + " ms";
-    $("actualizado").textContent = "Actualizado " + new Date().toLocaleTimeString("es-AR");
 
-    $("lista-servidores").innerHTML = d.servidores.map(s =>
+    $("lista-servidores").innerHTML = d.servidores.map((s) =>
       `<div class="servidor">${escapar(s.nombre)} <b>${s.miembros}</b></div>`).join("");
 
+    const casilla = $("mantenimiento");
+    if (document.activeElement !== casilla) casilla.checked = !!d.mantenimiento;
+
     const punto = $("punto");
-    if (!d.conectado) {
+    if (d.mantenimiento) {
+      punto.className = "punto medio";
+      $("texto-estado").textContent = "En mantenimiento";
+    } else if (!d.conectado) {
       punto.className = "punto medio";
       $("texto-estado").textContent = "Arrancando…";
     } else {
@@ -170,38 +331,164 @@ async function estado() {
   } catch (error) {
     $("punto").className = "punto muerto";
     $("texto-estado").textContent = "Sin conexión";
-    $("nota").textContent = "El bot no responde. Abrilo con Arrancar Bot.bat.";
+    $("nota").textContent = "El bot no responde. Abrilo con BotPudin.exe.";
   }
 }
 
-async function registro() {
+async function metricas() {
   try {
-    const respuesta = await fetch("/api/log?lineas=150", { cache: "no-store" });
+    const respuesta = await fetch("/api/metricas", { cache: "no-store" });
+    const d = await respuesta.json();
+    $("cpu").textContent = d.cpu + "%";
+    $("ram").textContent = d.ram_mb + " MB";
+    $("hilos").textContent = d.hilos;
+    $("ping2").textContent = d.ping ? d.ping + " ms" : "—";
+    latencias.push(d.ping || 0);
+    if (latencias.length > 40) latencias.shift();
+    const tope = Math.max(50, ...latencias);
+    $("grafico").innerHTML = latencias.map((v) =>
+      `<i style="height:${Math.max(2, (v / tope) * 56)}px" title="${v} ms"></i>`).join("");
+    $("resumen").textContent =
+      `servidores: ${d.servidores}\nmiembros: ${d.miembros}\nencendido: ${humano(d.encendido)}\n` +
+      `cpu: ${d.cpu}%  ·  ram: ${d.ram_mb} MB  ·  hilos: ${d.hilos}\nping: ${d.ping} ms`;
+  } catch (error) { /* el panel cerro */ }
+}
+
+async function registro() {
+  if (pestana !== "logs") return;
+  try {
+    const buscar = encodeURIComponent($("buscar").value || "");
+    const cantidad = $("cantidad").value;
+    const respuesta = await fetch(`/api/log?lineas=${cantidad}&buscar=${buscar}`, { cache: "no-store" });
     const d = await respuesta.json();
     const caja = $("log");
     const pegado = caja.scrollTop + caja.clientHeight >= caja.scrollHeight - 40;
     caja.innerHTML = d.lineas.map(pintarLinea).join("\n");
-    $("lineas").textContent = d.lineas.length + " líneas";
+    $("lineas").textContent = d.lineas.length + (buscar ? " encontradas" : " líneas");
     if (pegado || primeraVez) caja.scrollTop = caja.scrollHeight;
     primeraVez = false;
+    $("actualizado").textContent = "Actualizado " + new Date().toLocaleTimeString("es-AR");
   } catch (error) { /* el panel cerro */ }
 }
 
+let esperaBusqueda = null;
+$("buscar").addEventListener("input", () => {
+  clearTimeout(esperaBusqueda);
+  esperaBusqueda = setTimeout(registro, 250);
+});
+$("cantidad").addEventListener("change", registro);
+$("orden").addEventListener("keydown", (evento) => {
+  if (evento.key === "Enter") mandarOrden();
+});
+$("mantenimiento").addEventListener("change", async (evento) => {
+  const respuesta = await fetch("/api/mantenimiento", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ encendido: evento.target.checked }),
+  });
+  const d = await respuesta.json();
+  $("salida").textContent = d.mensaje || "";
+  estado();
+});
+
 async function accion(nombre) {
-  if (nombre === "detener" && !confirm("¿Apagar el bot? Después lo arrancás con Arrancar Bot.bat.")) return;
+  if (nombre === "detener" && !confirm("¿Apagar el bot? Después lo arrancás con BotPudin.exe.")) return;
   if (nombre === "reiniciar" && !confirm("¿Reiniciar el bot?")) return;
   try {
     const respuesta = await fetch("/api/" + nombre, { method: "POST" });
     const d = await respuesta.json();
-    if (d.mensaje) $("nota").textContent = d.mensaje;
+    if (d.mensaje) $("salida").textContent = d.mensaje;
   } catch (error) {
-    $("nota").textContent = "El bot no responde.";
+    $("salida").textContent = "El bot no responde.";
   }
 }
 
+async function recargar() {
+  $("salida").textContent = "Recargando comandos…";
+  try {
+    const respuesta = await fetch("/api/recargar", { method: "POST" });
+    const d = await respuesta.json();
+    $("salida").textContent = d.mensaje || "";
+  } catch (error) {
+    $("salida").textContent = "No pude recargar los comandos.";
+  }
+}
+
+async function copiarInvitacion() {
+  try {
+    const respuesta = await fetch("/api/invitacion", { cache: "no-store" });
+    const d = await respuesta.json();
+    if (!d.enlace) {
+      $("salida").textContent = d.mensaje || "No pude armar el enlace.";
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(d.enlace);
+      $("salida").textContent = "Invitación copiada:\n" + d.enlace;
+    } catch (error) {
+      $("salida").textContent = "Copiala a mano:\n" + d.enlace;
+    }
+  } catch (error) {
+    $("salida").textContent = "No pude armar el enlace.";
+  }
+}
+
+function bajarRegistro() {
+  window.location.href = "/api/log.txt";
+}
+
+async function mandarOrden() {
+  const orden = $("orden").value.trim();
+  if (!orden) return;
+  $("salida").textContent = "…";
+  try {
+    const respuesta = await fetch("/api/consola", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orden }),
+    });
+    const d = await respuesta.json();
+    $("salida").textContent = d.salida || "";
+    $("orden").value = "";
+    estado();
+  } catch (error) {
+    $("salida").textContent = "El bot no responde.";
+  }
+}
+
+async function cargarComandos() {
+  try {
+    const respuesta = await fetch("/api/comandos", { cache: "no-store" });
+    const d = await respuesta.json();
+    $("lista-comandos").innerHTML = d.comandos.map((c) => `
+      <div class="fila-comando ${c.prendido ? "" : "apagado"}">
+        <span class="nombre">/${escapar(c.nombre)}</span>
+        <span class="desc">${escapar(c.descripcion || "")}</span>
+        <label class="switch"><input type="checkbox" ${c.prendido ? "checked" : ""}
+          onchange="alternarComando('${escapar(c.nombre)}', this)"><span></span></label>
+      </div>`).join("") || '<div class="pie">No hay comandos cargados todavía.</div>';
+  } catch (error) {
+    $("lista-comandos").textContent = "No pude leer los comandos.";
+  }
+}
+
+async function alternarComando(nombre, casilla) {
+  try {
+    const respuesta = await fetch("/api/comandos", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nombre }),
+    });
+    const d = await respuesta.json();
+    casilla.checked = d.prendido;
+    casilla.closest(".fila-comando").classList.toggle("apagado", !d.prendido);
+  } catch (error) { /* nada */ }
+}
+
 estado();
-registro();
+metricas();
 setInterval(estado, 2000);
+setInterval(metricas, 3000);
 setInterval(registro, 3000);
 </script>
 </body>
