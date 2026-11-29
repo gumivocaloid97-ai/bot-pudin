@@ -18,6 +18,8 @@ colores.py
 edad.py
 cocinado.py
 estilo.py
+barrido.py
+respuestas.py
 radio.py
 supervisor.py
 inicio.py
