@@ -14,29 +14,30 @@ edad.py
 radio.py
 supervisor.py
 inicio.py
-Iniciar Oculto.vbs
-Arrancar Bot.bat
-Detener Bot.bat
-Ver Registro.bat
-Instalar Inicio Automatico.bat
-Quitar Inicio Automatico.bat
+viejos/Iniciar Oculto.vbs
+viejos/Arrancar Bot.bat
+viejos/Detener Bot.bat
+viejos/Ver Registro.bat
+viejos/Instalar Inicio Automatico.bat
+viejos/Quitar Inicio Automatico.bat
 bandeja.py
 icono.png
 panel.py
 panel.html
-Panel.bat
+viejos/Panel.bat
 app.py
 pudin.py
-Pudin.bat
+viejos/Pudin.bat
 diagnostico.py
-Diagnostico.bat
+viejos/Diagnostico.bat
 limpiar.py
-Limpiar.bat
+viejos/Limpiar.bat
 latencia.py
 ia.py
 ver_logs.py
-Registro en vivo.bat
-Empaquetar registros.bat
+viejos/Registro en vivo.bat
+viejos/Empaquetar registros.bat
 empaquetar_registros.py
 Como activar la IA.txt
+BotPudin.exe
 archivos.txt
