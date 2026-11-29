@@ -40,6 +40,8 @@ viejos/Empaquetar registros.bat
 empaquetar_registros.py
 filtro.txt
 moderacion.py
+plugins.py
+comandos/ejemplo.py
 ajustes.py
 metricas.py
 Como activar la IA.txt
