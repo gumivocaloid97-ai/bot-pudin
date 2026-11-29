@@ -37,7 +37,8 @@ def cola(ruta: Path, cantidad: int = 40) -> list[str]:
         return ["(no existe)"]
 
 
-def main() -> None:
+def generar() -> str:
+    """Arma el diagnostico, lo guarda en diagnostico.txt y devuelve el texto."""
     raiz_runtime = Path(sys.prefix)
     sitio = raiz_runtime / "Lib" / "site-packages"
     lineas: list[str] = []
@@ -77,7 +78,7 @@ def main() -> None:
             __import__(modulo)
             anotar(f"  {modulo:8}: OK")
         except Exception as error:  # noqa: BLE001
-            anotar(f"  {modulo:8}: FALTA ({error}) -> corré Instalar Pillow.bat")
+            anotar(f"  {modulo:8}: FALTA ({error}) -> volvé a bajar el zip completo")
     anotar(f"  icono.png : {'SI' if (CARPETA / 'icono.png').exists() else 'NO'}")
     anotar("  Si la libreria esta OK y no ves el icono, puede estar en la flechita ^ de la barra.")
 
@@ -233,7 +234,15 @@ def main() -> None:
     lineas.extend(cola(CARPETA / "panel.log"))
 
     texto = "\n".join(lineas)
-    SALIDA.write_text(texto, encoding="utf-8")
+    try:
+        SALIDA.write_text(texto, encoding="utf-8")
+    except OSError:
+        pass
+    return texto
+
+
+def main() -> None:
+    texto = generar()
     print(texto)
     print(f"\nGuardado en {SALIDA}")
     try:
