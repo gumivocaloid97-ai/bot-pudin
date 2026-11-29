@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import os
 import re
 import secrets
@@ -82,6 +83,17 @@ try:
     import ia as ia_modulo
 except ModuleNotFoundError:
     ia_modulo = None
+
+def _ms(segundos) -> int:
+    """Milisegundos redondos. discord.py devuelve infinito hasta el primer ping."""
+    try:
+        valor = float(segundos)
+    except (TypeError, ValueError):
+        return 0
+    if not math.isfinite(valor):
+        return 0
+    return int(max(0.0, valor) * 1000)
+
 
 _arranque = time.time()
 
@@ -333,7 +345,14 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
         """La musica del primer reproductor que tenga algo sonando."""
         if not reproductores:
             return {}
-        datos = [rep.diagnostico() for rep in reproductores.values()]
+        datos = []
+        for rep in reproductores.values():
+            try:
+                datos.append(rep.diagnostico())
+            except Exception as error:  # noqa: BLE001
+                log.warning("No pude leer el estado de la musica: %s", error)
+        if not datos:
+            return {}
         sonando = next((d for d in datos if d["sonando"] or d["titulo"]), None)
         return sonando or (datos[0] if datos else {})
 
@@ -342,7 +361,6 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
             {"nombre": gremio.name, "miembros": gremio.member_count or 0}
             for gremio in cliente.guilds
         ]
-        red = cliente.latency
         return web.json_response(
             {
                 "version": _version(),
@@ -351,7 +369,7 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
                 "servidores": servidores,
                 "miembros": sum(s["miembros"] for s in servidores),
                 "comandos": len(arbol.get_commands()) if arbol is not None else 0,
-                "ping": int(red * 1000) if red else 0,
+                "ping": _ms(cliente.latency),
                 "bucle": round(latencia.ultimo(), 1) if latencia is not None else 0.0,
                 "ia": ia_modulo.resumen() if ia_modulo is not None else "sin modulo",
                 "mantenimiento": bool(ajustes and ajustes.en_mantenimiento()),
@@ -395,11 +413,10 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
 
     async def metricas_ahora(_peticion):
         datos = metricas.uso() if metricas is not None else {"cpu": 0, "ram_mb": 0, "hilos": 0}
-        red = cliente.latency or 0
         return web.json_response(
             {
                 **datos,
-                "ping": int(red * 1000),
+                "ping": _ms(cliente.latency),
                 "encendido": int(time.time() - _arranque),
                 "servidores": len(cliente.guilds),
                 "miembros": sum(g.member_count or 0 for g in cliente.guilds),
@@ -799,7 +816,7 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
             )
         if verbo == "estado":
             filas = [f"bot: {cliente.user}", f"conectado: {cliente.is_ready()}"]
-            filas.append(f"ping: {int((cliente.latency or 0) * 1000)} ms")
+            filas.append(f"ping: {_ms(cliente.latency)} ms")
             filas.append(f"servidores: {len(cliente.guilds)}")
             filas.append(f"comandos: {len(arbol.get_commands()) if arbol else 0}")
             if metricas is not None:
