@@ -275,6 +275,7 @@ class Ventana:
         self.boton_mantenimiento = self.boton(gestos, "Mantenimiento", self.alternar_mantenimiento)
         self.boton_recargar = self.boton(gestos, "Recargar comandos", self.recargar_comandos)
         self.boton_invitacion = self.boton(gestos, "Copiar invitación", self.copiar_invitacion)
+        self.boton_movil = self.boton(gestos, "Panel en el móvil", self.alternar_movil)
 
         caja_opciones = tk.Frame(envuelto, bg=PANEL, highlightbackground=BORDE, highlightthickness=1)
         caja_opciones.pack(fill="x", pady=(0, 14))
@@ -798,6 +799,29 @@ class Ventana:
         except (urllib.error.URLError, OSError, ValueError):
             texto = "No pude recargar los comandos."
         self._avisos.put(texto)
+
+    def alternar_movil(self) -> None:
+        """Prende o apaga el panel para el celular y muestra el enlace."""
+        self.nota.configure(text="Prendiendo el acceso desde el celular…")
+        threading.Thread(target=self._mandar_movil, daemon=True).start()
+
+    def _mandar_movil(self) -> None:
+        try:
+            actual = pedir("/api/remoto", espera=2.0)
+            quiero = not bool(actual.get("activo"))
+            respuesta = _pedir_con_cuerpo("/api/remoto", {"encendido": quiero})
+        except urllib.error.HTTPError as error:
+            self._avisos.put(_mensaje_de_error(error) or "No pude cambiar el acceso desde el celular.")
+            return
+        except (urllib.error.URLError, OSError, ValueError):
+            self._avisos.put("No pude cambiar el acceso desde el celular.")
+            return
+        if respuesta.get("activo"):
+            enlace = f"{respuesta.get('url', '')}  ·  clave {respuesta.get('clave', '')}"
+            self._avisos.put(f"Panel en el celular: {enlace} (se apaga en {respuesta.get('minutos', 120)} min)")
+            self.raiz.after(0, lambda: self._copiar_enlace(respuesta.get("url", "")))
+        else:
+            self._avisos.put(str(respuesta.get("mensaje", "Apagado.")))
 
     def copiar_invitacion(self) -> None:
         self.nota.configure(text="Armando la invitación…")
