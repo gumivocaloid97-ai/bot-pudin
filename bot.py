@@ -1352,6 +1352,8 @@ async def on_member_update(antes: discord.Member, despues: discord.Member) -> No
         if quitados:
             partes.append("- " + ", ".join(quitados))
         await registrar(despues.guild, "Cambio de roles", f"{despues.mention}\n" + "\n".join(partes))
+        if ROL_DONADOR in despues_ids and ROL_DONADOR not in antes_ids:
+            await _avisar_donador(despues.guild, despues)
 
 
 @client.event
@@ -1462,6 +1464,41 @@ async def on_member_ban(guild: discord.Guild, user: discord.User) -> None:
 @client.event
 async def on_member_unban(guild: discord.Guild, user: discord.User) -> None:
     await registrar(guild, "Desbaneo", f"{user} `{user.id}`", 0x2ECC71)
+
+
+AVISO_DONADOR = (
+    "🎙️ Crackle... static... 🎙️\n\n"
+    "{quien}\n\n"
+    '"¡Vaya, vaya, VAYA! 😈📻\n\n'
+    "¡Parece que alguien ha decidido alimentar a este humilde Demonio de la Radio! "
+    "¡Y no con cualquier cosa, no, no, no... con generosidad! 🎁✨\n\n"
+    "Déjenme decirles, queridos oyentes, que este gesto tan... deliciosamente "
+    "inesperado merece un aplauso de mi parte. ¡Y créanme, yo NO aplaudo gratis! 👏😏\""
+)
+
+
+def _canal_donaciones(guild: discord.Guild) -> discord.TextChannel | None:
+    for canal in guild.text_channels:
+        if "donacion" in canal.name.casefold():
+            return canal
+    return None
+
+
+async def _avisar_donador(gremio: discord.Guild, miembro: discord.Member) -> None:
+    """Anuncia en donaciones que alguien entro al club."""
+    if not es_pudines(gremio):
+        return
+    canal = _canal_donaciones(gremio)
+    if canal is None:
+        log.warning("No encuentro el canal de donaciones para el aviso")
+        return
+    try:
+        await canal.send(
+            AVISO_DONADOR.format(quien=miembro.mention),
+            allowed_mentions=discord.AllowedMentions(users=[miembro]),
+        )
+    except Exception as error:  # noqa: BLE001
+        log.warning("No pude anunciar al donador %s: %s", miembro, error)
 
 
 def _canal(guild: discord.Guild, nombre: str) -> discord.TextChannel | None:
