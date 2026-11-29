@@ -3,6 +3,7 @@
 bot.py
 antibot.py
 cuentas.py
+seguridad.py
 musica.py
 niveles.py
 salud.py
