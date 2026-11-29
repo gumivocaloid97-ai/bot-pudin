@@ -57,6 +57,8 @@ GUILD_PUDINES = 1575699459680112721
 _BANDEJA_LISTA = False
 _PANEL_LISTO = False
 _PANEL_REINTENTANDO = False
+_ARRANQUE = time.time()
+_VERSION: str | None = None
 _PANEL_ESPERA = 10
 _ENTORNO_PLUGINS = None
 _SINCRONIZADO = False
@@ -813,7 +815,7 @@ async def _refrescar_guias() -> None:
         return
     pendientes = {
         "comandos": lambda: embeds_guia(),
-        "staff": lambda: guia.embeds_staff(tree),
+        "staff": lambda: guia.embeds_staff(tree, version_actual()),
     }
     datos = guia.leer()
     for cual, armar in pendientes.items():
@@ -881,10 +883,19 @@ async def on_ready() -> None:
     if ajustes is not None and ajustes.en_mantenimiento():
         try:
             await client.change_presence(
-                activity=discord.Game("🔧 en mantenimiento"), status=discord.Status.idle
+                activity=discord.Game(f"🔧 mantenimiento · v{version_actual()}"),
+                status=discord.Status.idle,
             )
         except Exception as error:  # noqa: BLE001
             log.warning("No pude poner el estado de mantenimiento: %s", error)
+    else:
+        try:
+            await client.change_presence(
+                activity=discord.Game(f"v{version_actual()} · /ayuda"),
+                status=discord.Status.online,
+            )
+        except Exception as error:  # noqa: BLE001
+            log.warning("No pude poner la version en el estado: %s", error)
     if ia is not None:
         log.info("%s", ia.resumen())
     musica.anotar_cookies()
@@ -1609,9 +1620,19 @@ async def antes_de_voz() -> None:
 
 @tree.command(name="version", description="Muestra que version del bot esta corriendo")
 async def comando_version(interaction: discord.Interaction) -> None:
-    archivo = Path(__file__).with_name("version.txt")
-    texto = archivo.read_text(encoding="utf-8").strip() if archivo.exists() else "sin version"
-    embed = discord.Embed(title="Bot Pudin v2", description=f"Version **{texto}**", color=0xF1C40F)
+    embed = discord.Embed(
+        title="Bot Pudin v2",
+        description=f"Version **{version_actual()}**",
+        color=0xF1C40F,
+    )
+    embed.add_field(name="Encendido hace", value=tiempo_encendido(), inline=True)
+    embed.add_field(name="Comandos", value=len(tree.get_commands()), inline=True)
+    embed.add_field(name="Servidores", value=len(client.guilds), inline=True)
+    embed.add_field(
+        name="Panel",
+        value="andando en http://127.0.0.1:8777" if _PANEL_LISTO else "sin panel",
+        inline=False,
+    )
     embed.set_footer(text="Se actualiza sola desde GitHub al arrancar")
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
@@ -1836,11 +1857,38 @@ async def comando_diagnostico(interaction: discord.Interaction) -> None:
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
+def version_actual() -> str:
+    """La version que esta corriendo, leida una sola vez."""
+    global _VERSION
+    if _VERSION is None:
+        archivo = Path(__file__).with_name("version.txt")
+        try:
+            _VERSION = archivo.read_text(encoding="utf-8").strip() or "sin version"
+        except OSError:
+            _VERSION = "sin version"
+    return _VERSION
+
+
+def tiempo_encendido() -> str:
+    """Hace cuanto que arranco, en criollo."""
+    segundos = int(time.time() - _ARRANQUE)
+    dias, resto = divmod(segundos, 86400)
+    horas, resto = divmod(resto, 3600)
+    minutos = resto // 60
+    if dias:
+        return f"{dias} d {horas} h"
+    if horas:
+        return f"{horas} h {minutos} min"
+    if minutos:
+        return f"{minutos} min"
+    return "recien arrancando"
+
+
 def embeds_guia() -> list[discord.Embed]:
     """Guia publica: solo lo que puede usar cualquiera."""
     if guia is None:
         return []
-    return guia.embeds_publicos(tree, plugins)
+    return guia.embeds_publicos(tree, plugins, version_actual())
 
 
 @tree.command(
@@ -2087,7 +2135,9 @@ async def _publicar_guia(interaction: discord.Interaction, cual: str, canal=None
         await interaction.response.send_message("Falta guia.py.", ephemeral=True)
         return
     destino = canal or interaction.channel
-    embeds = guia.embeds_staff(tree) if cual == "staff" else embeds_guia()
+    embeds = (
+        guia.embeds_staff(tree, version_actual()) if cual == "staff" else embeds_guia()
+    )
     if not embeds:
         await interaction.response.send_message("No tengo comandos para mostrar.", ephemeral=True)
         return
@@ -2920,6 +2970,7 @@ async def comando_ayuda(interaction: discord.Interaction) -> None:
     )
     for nombre, lista in grupos.items():
         embed.add_field(name=nombre, value=_con_marcas(lista), inline=False)
+    embed.set_footer(text=f"Bot Pudin v2 · version {version_actual()}")
     await interaction.response.send_message(embed=embed)
 
 
