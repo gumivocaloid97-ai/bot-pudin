@@ -133,6 +133,10 @@ def main() -> None:
             fallos = 0
             while ocupado(PUERTO_BOT) and not apagado_pedido():
                 time.sleep(MIRAR_CADA)
+            # El bot que vuelve (execv cambia el PID) tarda unos segundos en
+            # tomar el candado: sin esta espera lanzo una copia de mas, y dos
+            # copias con el mismo token hacen que Discord cierre la sesion (4006).
+            esperar(10)
             continue
 
         if reinicio_pedido():
