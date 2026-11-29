@@ -14,7 +14,7 @@ SALIDA = CARPETA / "diagnostico.txt"
 ARCHIVOS = (
     "bot.py", "app.py", "pudin.py", "panel.py", "panel.html", "bandeja.py",
     "supervisor.py", "inicio.py", "icono.png", "version.txt", "ia.py", "latencia.py",
-    "limpiar.py", "pudin.py",
+    "limpiar.py", "vigilancia.py", "moderacion.py", "musica.py", "BotPudin.exe",
 )
 RUNTIME = (
     "python.exe", "pythonw.exe", "python312.dll", "_tkinter.pyd",
