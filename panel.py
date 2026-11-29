@@ -69,6 +69,11 @@ except ModuleNotFoundError:
     plugins = None
 
 try:
+    import antibot
+except ModuleNotFoundError:
+    antibot = None
+
+try:
     import latencia
 except ModuleNotFoundError:
     latencia = None
@@ -718,7 +723,8 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
         if verbo in ("ayuda", "help", "?"):
             return (
                 "ordenes: estado · say <texto> · anuncio <texto> · decir <canal_id> <texto> · "
-                "mantenimiento on|off · recargar · comandos · plugins · voz · reiniciar"
+                "mantenimiento on|off · recargar · comandos · plugins · voz · "
+                "bots [permitir|echar <id>] · reiniciar"
             )
         if verbo == "voz":
             datos = _musica()
@@ -731,6 +737,53 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
                 f"cola: {datos.get('cola')} · cortes de audio: {datos.get('cortes')}",
                 f"voz cifrada (DAVE): {datos.get('cifrado')} · latencia: {datos.get('latencia_ms')} ms",
             ]
+            return "\n".join(lineas)
+        if verbo == "bots":
+            if antibot is None:
+                return "este bot no tiene la lista de bots"
+            permitidos = antibot.permitidos()
+            accion = resto.split(maxsplit=1)
+            que = accion[0].lower() if accion else ""
+            numero = accion[1].strip() if len(accion) > 1 else ""
+            if que == "permitir" and numero.isdigit():
+                nuevo = antibot.permitir(int(numero))
+                return (
+                    f"Anote {numero} como permitido."
+                    if nuevo
+                    else f"{numero} ya estaba permitido."
+                )
+            if que == "echar" and numero.isdigit():
+                fuera = []
+                for guild in cliente.guilds:
+                    miembro = guild.get_member(int(numero))
+                    if miembro is None:
+                        try:
+                            miembro = await guild.fetch_member(int(numero))
+                        except discord.HTTPException:
+                            continue
+                    try:
+                        await miembro.kick(reason="Bot echado desde el panel")
+                        fuera.append(str(guild))
+                    except discord.HTTPException as error:
+                        fuera.append(f"{guild}: no pude ({error})")
+                antibot.olvidar(int(numero))
+                return (
+                    f"Eche {numero} de: {', '.join(fuera)}"
+                    if fuera
+                    else f"{numero} no estaba en ningun servidor. Igual lo saque de la lista."
+                )
+            lineas = []
+            for guild in cliente.guilds:
+                bots = [m for m in guild.members if m.bot]
+                if not bots:
+                    continue
+                lineas.append(f"— {guild.name}")
+                for bot in bots:
+                    marca = "permitido" if bot.id in permitidos else "NO permitido"
+                    lineas.append(f"   {bot} `{bot.id}` · {marca}")
+            if not lineas:
+                return "no hay bots en los servidores"
+            lineas.append("para permitir: bots permitir <id> · para echar: bots echar <id>")
             return "\n".join(lineas)
         if verbo == "plugins":
             if plugins is None:
