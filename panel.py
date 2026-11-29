@@ -12,6 +12,7 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
+import discord
 
 CARPETA = Path(__file__).resolve().parent
 REGISTRO = CARPETA / "bot.log"
@@ -129,6 +130,80 @@ async def iniciar(cliente, arbol=None) -> bool:
             cantidad = 150
         return web.json_response({"lineas": _ultimas_lineas(max(10, min(cantidad, 500)))})
 
+    async def servidor(_peticion):
+        """Foto del servidor para el diagnostico: canales, roles y permisos (solo lectura)."""
+
+        def clase(canal) -> str:
+            if isinstance(canal, discord.CategoryChannel):
+                return "categoria"
+            if isinstance(canal, discord.StageChannel):
+                return "escenario"
+            if isinstance(canal, discord.VoiceChannel):
+                return "voz"
+            if isinstance(canal, discord.ForumChannel):
+                return "foro"
+            if getattr(canal, "is_news", lambda: False)():
+                return "anuncios"
+            return "texto"
+
+        salida = []
+        for gremio in cliente.guilds:
+            yo = gremio.me
+            canales = []
+            for canal in gremio.channels:
+                permisos = canal.permissions_for(yo) if yo else None
+                todos = canal.overwrites_for(gremio.default_role)
+                tipo = clase(canal)
+                canales.append(
+                    {
+                        "nombre": canal.name,
+                        "tipo": tipo,
+                        "categoria": canal.category.name if canal.category else "",
+                        "ve": bool(permisos.view_channel) if permisos else None,
+                        "escribe": bool(permisos.send_messages) if permisos and tipo in ("texto", "anuncios", "foro") else None,
+                        "conecta": bool(permisos.connect) if permisos and tipo in ("voz", "escenario") else None,
+                        "todos_ve": todos.view_channel,
+                        "todos_escribe": todos.send_messages,
+                        "todos_conecta": todos.connect,
+                    }
+                )
+            roles = sorted(gremio.roles, key=lambda rol: -rol.position)
+            mio = [rol for rol in roles if yo and rol in yo.roles]
+            alto = max((rol.position for rol in mio), default=-1)
+            arriba = [
+                rol.name
+                for rol in roles
+                if rol.position >= alto and rol not in mio and not rol.managed and rol != gremio.default_role
+            ]
+            todos = gremio.default_role.permissions
+            salida.append(
+                {
+                    "nombre": gremio.name,
+                    "id": gremio.id,
+                    "miembros": gremio.member_count or 0,
+                    "verificacion": str(gremio.verification_level),
+                    "filtro": str(gremio.explicit_content_filter),
+                    "roles": [
+                        {
+                            "nombre": rol.name,
+                            "posicion": rol.position,
+                            "administrador": rol.permissions.administrator,
+                            "gestionado": rol.managed,
+                            "mio": bool(yo and rol in yo.roles),
+                        }
+                        for rol in roles
+                    ],
+                    "todos_administrador": todos.administrator,
+                    "todos_gestiona": todos.manage_guild,
+                    "rol_mas_alto_del_bot": alto,
+                    "roles_arriba": arriba,
+                    "canales": canales,
+                    "comandos_servidor": sorted(c.name for c in arbol.get_commands(guild=gremio)) if arbol else [],
+                    "comandos_globales": sorted(c.name for c in arbol.get_commands()) if arbol else [],
+                }
+            )
+        return web.json_response({"servidores": salida})
+
     async def carpeta(_peticion):
         listo = _abrir(CARPETA)
         return web.json_response(
@@ -197,6 +272,7 @@ async def iniciar(cliente, arbol=None) -> bool:
     aplicacion.router.add_get("/icono.png", icono)
     aplicacion.router.add_get("/api/estado", estado)
     aplicacion.router.add_get("/api/log", registro)
+    aplicacion.router.add_get("/api/servidor", servidor)
     aplicacion.router.add_post("/api/reiniciar", reiniciar)
     aplicacion.router.add_post("/api/actualizar", actualizar)
     aplicacion.router.add_post("/api/detener", detener)
