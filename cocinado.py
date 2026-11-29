@@ -109,6 +109,20 @@ async def pasar_lista(gremio: discord.Guild) -> dict[str, object]:
     return {"rol": cada.name, "puestos": puestos, "sacados": sacados}
 
 
+async def borrar(gremio: discord.Guild) -> int:
+    """Le saca el rol a todos y lo elimina del servidor."""
+    cada = rol(gremio)
+    if cada is None:
+        return 0
+    cuantos = await limpiar(gremio)
+    try:
+        await cada.delete(reason="Ya no se usa: Discord no deja renombrar Desconectado")
+        log.info("Borre el rol %s", NOMBRE)
+    except Exception as error:  # noqa: BLE001
+        log.warning("No pude borrar el rol %s: %s", NOMBRE, error)
+    return cuantos
+
+
 async def limpiar(gremio: discord.Guild) -> int:
     """Le saca el rol a todos (para deshacer)."""
     cada = rol(gremio)
