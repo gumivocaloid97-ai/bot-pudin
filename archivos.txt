@@ -15,29 +15,17 @@ edad.py
 radio.py
 supervisor.py
 inicio.py
-viejos/Iniciar Oculto.vbs
-viejos/Arrancar Bot.bat
-viejos/Detener Bot.bat
-viejos/Ver Registro.bat
-viejos/Instalar Inicio Automatico.bat
-viejos/Quitar Inicio Automatico.bat
 bandeja.py
 icono.png
 panel.py
 panel.html
-viejos/Panel.bat
 app.py
 pudin.py
-viejos/Pudin.bat
 diagnostico.py
-viejos/Diagnostico.bat
 limpiar.py
-viejos/Limpiar.bat
 latencia.py
 ia.py
 ver_logs.py
-viejos/Registro en vivo.bat
-viejos/Empaquetar registros.bat
 empaquetar_registros.py
 filtro.txt
 moderacion.py
