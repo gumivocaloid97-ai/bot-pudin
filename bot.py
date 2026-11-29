@@ -130,6 +130,11 @@ except ModuleNotFoundError:
     antibot = None
 
 try:
+    import cuentas
+except ModuleNotFoundError:
+    cuentas = None
+
+try:
     import colores
 except ModuleNotFoundError:
     colores = None
@@ -348,7 +353,35 @@ async def vigilar(message: discord.Message) -> bool:
         f"**{message.author}** en {message.channel.mention}: {motivo}\n>>> {(texto or '(sin texto)')[:400]}",
         0xE74C3C,
     )
+    await _banear_si_es_estafa(message, motivo)
     return True
+
+
+async def _banear_si_es_estafa(message: discord.Message, motivo: str) -> None:
+    """Cuenta recien creada que manda estafa o invitacion: no vuelve."""
+    if cuentas is None or message.guild is None or message.guild.id != GUILD_ID:
+        return
+    if "estafa" not in motivo and "invitacion" not in motivo:
+        return
+    if not cuentas.es_nueva(message.author):
+        return
+    try:
+        await message.author.ban(
+            reason=f"Estafa o spam recien llegada: {motivo}",
+            delete_message_seconds=600,
+        )
+    except discord.HTTPException as error:
+        log.warning("No pude banear a %s: %s", message.author, error)
+        return
+    log.warning("Cuenta nueva baneada por estafa: %s (%s)", message.author, message.author.id)
+    await registrar(
+        message.guild,
+        "Cuenta baneada",
+        f"{message.author.mention} `{message.author}` `{message.author.id}`\n"
+        f"Se creo {discord.utils.format_dt(message.author.created_at, 'R')} y ya mando "
+        f"{motivo}. Queda baneada.",
+        0xE74C3C,
+    )
 
 
 async def aplicar_recompensas(member: discord.Member, nivel_anterior: int, nivel_nuevo: int) -> None:
@@ -909,10 +942,48 @@ async def revisar_bot(member: discord.Member) -> None:
     )
 
 
+async def revisar_cuenta(member: discord.Member) -> bool:
+    """Cuentas que entran a spamear o estafar. Solo Pudines.
+
+    Devuelve True si la expulse (para no seguir con la bienvenida).
+    """
+    if cuentas is None or member.guild.id != GUILD_ID:
+        return False
+    puntaje, motivos, duro = cuentas.analizar(member)
+    if puntaje < cuentas.UMBRAL_AVISO or not motivos:
+        return False
+    detalle = "\n".join(f"• {motivo}" for motivo in motivos)
+    if puntaje >= cuentas.UMBRAL_EXPULSION and duro:
+        try:
+            await member.kick(reason=f"Cuenta de estafa ({puntaje}/100): {motivos[0]}")
+            hecho = "**La expulse.**"
+        except discord.HTTPException as error:
+            hecho = f"No pude expulsarla ({error}). Revisa que mi rol este arriba del suyo."
+        log.warning("Cuenta sospechosa expulsada %s (%s): %s", member, member.id, motivos)
+        await registrar(
+            member.guild,
+            "Cuenta de estafa expulsada",
+            f"{member.mention} `{member}` `{member.id}`\n{detalle}\n"
+            f"Puntaje: {puntaje}/100. {hecho}",
+            0xE74C3C,
+        )
+        return True
+    await registrar(
+        member.guild,
+        "Cuenta sospechosa (ojo)",
+        f"{member.mention} `{member}` `{member.id}`\n{detalle}\n"
+        f"Puntaje: {puntaje}/100. La deje entrar: si manda links, la saco sola.",
+        0xE67E22,
+    )
+    return False
+
+
 @client.event
 async def on_member_join(member: discord.Member) -> None:
     if member.bot:
         await revisar_bot(member)
+        return
+    if await revisar_cuenta(member):
         return
     if RAID is not None and RAID.registrar(member.guild.id):
         joven = RAID.sospechosa(member)
