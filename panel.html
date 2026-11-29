@@ -516,7 +516,7 @@ let versionVista = "";
 
 function pintarEstado(d) {
   versionVista = d.version || "";
-  $("version").textContent = d.version ? `v${d.version}` : "—";
+  $("version").textContent = d.version || "—";
   $("usuario").textContent = d.usuario || "sin conectar";
   const conectado = !!d.conectado, mantenimiento = !!d.mantenimiento;
   const punto = $("punto");
