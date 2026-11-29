@@ -627,13 +627,20 @@ async def on_ready() -> None:
     log.info("Conectado como %s (%s)", client.user, client.user.id)
     if antibot is not None:
         antibot.sembrar(client.user.id, client.user.name)
-        colados = antibot.intrusos(client.guilds)
+        # Solo Pudines: La Secta del Vicio no se toca salvo pedido explicito.
+        colados = [
+            bot
+            for bot in antibot.intrusos(client.guilds)
+            if bot.guild is not None and bot.guild.id == GUILD_ID
+        ]
         if colados:
             log.warning(
                 "Bots fuera de la lista: %s",
                 ", ".join(f"{bot} ({bot.id})" for bot in colados),
             )
             for guild in client.guilds:
+                if guild.id != GUILD_ID:
+                    continue
                 suyos = [bot for bot in colados if bot.guild.id == guild.id]
                 if not suyos:
                     continue
@@ -867,8 +874,11 @@ async def antes_de_circulos() -> None:
 
 
 async def revisar_bot(member: discord.Member) -> None:
-    """Un bot solo se queda si esta anotado en bots-permitidos.txt."""
-    if antibot is None:
+    """Un bot solo se queda si esta anotado en bots-permitidos.txt.
+
+    Solo Pudines: La Secta del Vicio no se toca salvo pedido explicito.
+    """
+    if antibot is None or member.guild.id != GUILD_ID:
         return
     if member.id == client.user.id or antibot.puede(member.id):
         await registrar(
