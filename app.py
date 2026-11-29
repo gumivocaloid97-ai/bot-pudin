@@ -123,6 +123,7 @@ class Ventana:
         self._hilo_bandeja = None
         self.version_arranque = version_en_disco()
         self._reiniciando = False
+        self._intentos_reinicio = 0
         self.ordenes: queue.Queue[str] = queue.Queue()
         self.chips: list[tk.Label] = []
         self.encendido = time.time()
@@ -408,6 +409,9 @@ class Ventana:
 
     def reiniciar_panel(self) -> None:
         """Quedo con el codigo viejo en memoria: lo reemplazo por el de la carpeta."""
+        if self._intentos_reinicio >= 3:
+            self._reiniciando = True
+            return
         self._reiniciando = True
         self.nota.configure(text="Hay una versión nueva del panel: reiniciando…")
         self._anotar_bandeja(f"version nueva ({version_en_disco()}): reinicio el panel")
@@ -419,9 +423,11 @@ class Ventana:
         try:
             os.execv(sys.executable, [sys.executable, str(CARPETA / "app.py")])
         except Exception as error:  # noqa: BLE001
-            self._anotar_bandeja(f"no pude reiniciar el panel: {error!r}")
+            self._intentos_reinicio += 1
+            self._anotar_bandeja(f"no pude reiniciar el panel ({self._intentos_reinicio}): {error!r}")
             self._reiniciando = False
-            self.nota.configure(text="Cerrá el panel y abrí Pudin.bat para tomar la versión nueva.")
+            if self._intentos_reinicio >= 3:
+                self.nota.configure(text="Cerrá el panel y abrí Pudin.bat para tomar la versión nueva.")
 
     def revisar_icono(self) -> None:
         """Si el icono se cayo, devuelve la ventana en vez de dejarte sin nada."""
