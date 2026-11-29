@@ -194,7 +194,7 @@ def diagnostico() -> str:
             "Ojo con Windows: si al crear el archivo se llamo 'ia_clave.txt.txt', "
             "no sirve. Activa 'ver extensiones' en el Explorador."
         )
-    lineas.append("La carpeta correcta es la que tiene bot.py y Pudin.bat adentro.")
+    lineas.append("La carpeta correcta es la que tiene bot.py y BotPudin.exe adentro.")
     return "\n".join(lineas)
 
 
@@ -323,7 +323,7 @@ def respuesta_simple(pregunta: str) -> str:
     return (
         "Todavía no tengo la IA conectada, así que solo puedo con lo básico.\n"
         "Para activarla: poné tu clave en ia_clave.txt, en la carpeta del bot "
-        "(donde está Pudin.bat). No hace falta reiniciar."
+        "(donde está BotPudin.exe). No hace falta reiniciar."
     )
 
 
