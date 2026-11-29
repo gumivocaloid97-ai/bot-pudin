@@ -157,8 +157,8 @@ def main() -> None:
         if rotos >= 3:
             (BASE / "problema.txt").write_text(
                 "El bot no arranca: se cierra solo a los pocos segundos.\n"
-                "Mira bot.log y corré Diagnostico.bat.\n"
-                "Suele ser una actualizacion a medias: usá Actualizar.bat\n"
+                "Abrí BotPudin.exe y apretá Diagnóstico.\n"
+                "Suele ser una actualizacion a medias: apretá Buscar actualización\n"
                 "o bajá el zip completo y pegalo encima.\n",
                 encoding="utf-8",
             )
