@@ -5,6 +5,7 @@ antibot.py
 cuentas.py
 seguridad.py
 permisos.py
+guia.py
 musica.py
 niveles.py
 salud.py
