@@ -701,6 +701,7 @@ class Reproductor:
         self.vista = Panel(self)
         self.fuente: discord.PCMVolumeTransformer | None = None
         self.colchon: Colchon | None = None
+        self.cortes_totales = 0
         self.volumen = 1.0
         self.inicio: float | None = None
         self.pausado_desde: float | None = None
@@ -875,6 +876,23 @@ class Reproductor:
             await self._avanzar()
         except Exception as error:
             log.error("No pude volver al canal de voz: %s", error)
+
+    def diagnostico(self) -> dict:
+        """Todo lo que hace falta para entender un corte de audio."""
+        conexion = getattr(self.voz, "_connection", None)
+        actual = self.actual
+        return {
+            "sonando": bool(self.voz is not None and self.voz.is_playing()),
+            "pausado": bool(self.voz is not None and self.voz.is_paused()),
+            "titulo": actual.titulo if actual else "",
+            "modo": "stream" if (actual is not None and actual.url_directa) else "archivo",
+            "filtro": self.filtro_nombre,
+            "volumen": int(self.volumen * 100),
+            "cortes": self.cortes_totales,
+            "cifrado": bool(conexion.can_encrypt) if conexion is not None else None,
+            "latencia_ms": int((self.voz.latency or 0) * 1000) if self.voz is not None else 0,
+            "cola": len(self.cola),
+        }
 
     # panel
 
@@ -1228,10 +1246,13 @@ class Reproductor:
     def _al_terminar(self, error: Exception | None) -> None:
         colchon = self.colchon
         if colchon is not None and colchon.cortes:
+            self.cortes_totales += colchon.cortes
+            datos = self.diagnostico()
             log.warning(
-                "El audio se quedo sin datos %s vez/veces en esa pista "
-                "(si se escucho entrecortado, el problema es el disco o la CPU)",
-                colchon.cortes,
+                "El audio se quedo sin datos %s vez/veces: %s, filtro %s, "
+                "cifrado %s, latencia %s ms",
+                colchon.cortes, datos["modo"], datos["filtro"],
+                datos["cifrado"], datos["latencia_ms"],
             )
         self.colchon = None
         if getattr(self, "_rehacer", False):
