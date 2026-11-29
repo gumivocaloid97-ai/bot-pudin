@@ -170,6 +170,11 @@ except ModuleNotFoundError:
     cocinado = None
 
 try:
+    import estilo
+except ModuleNotFoundError:
+    estilo = None
+
+try:
     import radio
 except ModuleNotFoundError:
     radio = None
@@ -867,6 +872,7 @@ async def on_ready() -> None:
         except OSError:
             pass
     await _cocinado_borrar_al_arrancar()
+    await _estilo_arreglar()
     if antibot is not None:
         antibot.sembrar(client.user.id, client.user.name)
         # Solo Pudines: La Secta del Vicio no se toca salvo pedido explicito.
@@ -906,6 +912,7 @@ async def on_ready() -> None:
             publicar_guias=_publicar_guia_pedida,
             acomodar_edades=_acomodar_edades_pedido,
             cocinado=_cocinado_pedido,
+            estilo=_estilo_pedido,
         )
         if not _PANEL_LISTO:
             # pasa al reiniciar: la copia vieja todavia tiene el puerto tomado
@@ -2241,6 +2248,21 @@ def _gremio_principal():
     return client.get_guild(SERVIDOR_PRINCIPAL) or (client.guilds[0] if client.guilds else None)
 
 
+async def _estilo_arreglar() -> None:
+    """Deja los roles de la tabla con emoji y mayuscula."""
+    if estilo is None:
+        return
+    gremio = _gremio_principal()
+    if gremio is None:
+        return
+    try:
+        cambiados = await estilo.arreglar(gremio)
+        if cambiados:
+            log.info("Roles acomodados: %s", ", ".join(cambiados))
+    except Exception as error:  # noqa: BLE001
+        log.warning("No pude acomodar los roles: %s", error)
+
+
 async def _cocinado_borrar_al_arrancar() -> None:
     """Saca el rol de desconectados del servidor.
 
@@ -2306,6 +2328,19 @@ async def _cocinado_pedido(verbo: str) -> str:
         return "\n".join(lineas)
     lineas.append(f"Puestos: {datos['puestos']} | Sacados: {datos['sacados']}")
     return "\n".join(lineas)
+
+
+async def _estilo_pedido() -> str:
+    """Consola del panel: 'estilo' vuelve a aplicar la tabla de nombres."""
+    if estilo is None:
+        return "Falta estilo.py."
+    gremio = _gremio_principal()
+    if gremio is None:
+        return "No estoy en ningun servidor."
+    cambiados = await estilo.arreglar(gremio)
+    if not cambiados:
+        return "Ya estaban todos como corresponde."
+    return "Acomodados: " + ", ".join(cambiados)
 
 
 async def _acomodar_edades_pedido() -> str:
