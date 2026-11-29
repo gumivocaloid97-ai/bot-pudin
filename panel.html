@@ -125,6 +125,26 @@
   #salida{font:12.5px/1.6 "Cascadia Mono",Consolas,monospace;margin:10px 0 0;color:var(--verde);white-space:pre-wrap}
 
   .lista-comandos{display:grid;gap:8px;max-height:62vh;overflow:auto}
+
+  @media (max-width: 620px){
+    .envuelto{padding:16px 12px 40px}
+    header{gap:10px;margin-bottom:14px}
+    .logo{width:40px;height:40px;border-radius:12px}
+    h1{font-size:17px}
+    .semaforo{margin-left:0;width:100%;justify-content:center;order:9;padding:9px 14px}
+    nav.pestanas{overflow-x:auto;flex-wrap:nowrap;padding:5px}
+    nav.pestanas button{flex:0 0 auto;font-size:12.5px;padding:8px 11px;white-space:nowrap}
+    .stats{grid-template-columns:1fr 1fr;gap:9px}
+    .tarjeta{padding:11px 13px}
+    .tarjeta .numero{font-size:20px}
+    .acciones button{flex:1 1 46%}
+    .fila-comando{flex-wrap:wrap;gap:6px}
+    .fila-comando .nombre{min-width:0;font-size:13px}
+    .fila-comando .desc{flex:1 1 100%;order:3;font-size:12px}
+    pre{font-size:11.5px}
+    .lista-comandos{max-height:none}
+  }
+
   .fila-comando{display:flex;align-items:center;gap:12px;padding:10px 14px;border:1px solid var(--borde);
     border-radius:12px;background:var(--panel2)}
   .fila-comando .nombre{font-family:"Cascadia Mono",Consolas,monospace;font-weight:600;min-width:150px}
@@ -159,6 +179,7 @@
     <button data-pestana="stats">📊 Estadísticas</button>
     <button data-pestana="logs">📄 Registros</button>
     <button data-pestana="comandos">⌨️ Comandos</button>
+    <button data-pestana="plugins">🔌 Plugins</button>
   </nav>
 
   <div id="pestana-general">
@@ -190,6 +211,17 @@
         </div>
         <label class="switch"><input type="checkbox" id="mantenimiento"><span></span></label>
       </div>
+    </section>
+
+    <section class="panelcito">
+      <h2>Acceso desde el celular</h2>
+      <div class="interruptor">
+        <div class="texto">Ver este panel desde el teléfono
+          <small>Solo tu red wifi. Se apaga solo a las 2 horas. Necesita la clave.</small>
+        </div>
+        <label class="switch"><input type="checkbox" id="remoto"><span></span></label>
+      </div>
+      <div id="datos-remoto" style="margin-top:12px"></div>
     </section>
 
     <section class="panelcito">
@@ -238,6 +270,30 @@
     <div class="pie"><span id="nota">Se actualiza solo cada 3 segundos.</span><span id="actualizado">—</span><span>bot.log</span></div>
   </div>
 
+  <div id="pestana-plugins" hidden>
+    <section class="panelcito">
+      <h2>Plugins · archivos sueltos en la carpeta comandos/</h2>
+      <div class="acciones">
+        <button class="bien" onclick="recargarPlugins()">🔄 Recargar plugins</button>
+        <button onclick="carpetaPlugins()">📁 Abrir la carpeta comandos</button>
+      </div>
+      <div class="lista-comandos" id="lista-plugins"></div>
+      <pre id="salida-plugins"></pre>
+    </section>
+    <section class="panelcito">
+      <h2>Cómo se hace un plugin</h2>
+      <pre style="margin:0;font:12.5px/1.7 'Cascadia Mono',Consolas,monospace;white-space:pre-wrap"># comandos/mi_plugin.py
+DESCRIPCION = "Lo que hace mi plugin"
+
+def cargar(entorno):
+    @entorno.tree.command(name="saludo", description="Saluda")
+    async def saludo(interaction):
+        await interaction.response.send_message("hola!")</pre>
+      <p class="pie">Copiá <b>comandos/ejemplo.py</b> y cambiá lo que quieras. Si el plugin tiene un
+      error, el bot lo anota acá y sigue andando.</p>
+    </section>
+  </div>
+
   <div id="pestana-comandos" hidden>
     <section class="panelcito">
       <h2>Todos los comandos · prendé o apagá cada uno</h2>
@@ -269,10 +325,11 @@ document.querySelectorAll("nav.pestanas button").forEach((boton) => {
   boton.onclick = () => {
     pestana = boton.dataset.pestana;
     document.querySelectorAll("nav.pestanas button").forEach((b) => b.classList.toggle("activo", b === boton));
-    ["general", "stats", "logs", "comandos"].forEach((cual) => {
+    ["general", "stats", "logs", "comandos", "plugins"].forEach((cual) => {
       $("pestana-" + cual).hidden = cual !== pestana;
     });
     if (pestana === "comandos") cargarComandos();
+    if (pestana === "plugins") cargarPlugins();
     if (pestana === "logs") registro();
   };
 });
@@ -316,6 +373,10 @@ async function estado() {
 
     const casilla = $("mantenimiento");
     if (document.activeElement !== casilla) casilla.checked = !!d.mantenimiento;
+
+    const remoto = $("remoto");
+    if (document.activeElement !== remoto) remoto.checked = !!d.remoto;
+    if (!d.remoto) $("datos-remoto").innerHTML = "";
 
     const punto = $("punto");
     if (d.mantenimiento) {
@@ -456,6 +517,68 @@ async function mandarOrden() {
   }
 }
 
+async function estadoRemoto() {
+  try {
+    const d = await (await fetch("/api/remoto", { cache: "no-store" })).json();
+    if (!d.activo) { $("datos-remoto").innerHTML = ""; return; }
+    $("datos-remoto").innerHTML =
+      `<div class="servidor" style="display:block">` +
+      `<div>En el celu entrá a: <b>${escapar(d.url)}</b></div>` +
+      `<div style="margin-top:6px">Clave: <b style="letter-spacing:2px">${escapar(d.clave)}</b>` +
+      ` · se apaga en ${d.minutos} min</div></div>`;
+  } catch (error) { /* nada */ }
+}
+
+$("remoto").addEventListener("change", async (evento) => {
+  const respuesta = await fetch("/api/remoto", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ encendido: evento.target.checked }),
+  });
+  const d = await respuesta.json();
+  $("salida").textContent = d.mensaje || "";
+  if (d.activo) estadoRemoto(); else $("datos-remoto").innerHTML = "";
+  estado();
+});
+
+async function cargarPlugins() {
+  try {
+    const d = await (await fetch("/api/plugins", { cache: "no-store" })).json();
+    $("lista-plugins").innerHTML = d.plugins.map((p) => `
+      <div class="fila-comando ${p.estado === "ok" ? "" : "apagado"}">
+        <span class="nombre">${escapar(p.archivo)}</span>
+        <span class="desc">${escapar(p.descripcion || (p.estado === "ok" ? "cargado" : p.error))}
+          ${p.comandos.length ? "· " + p.comandos.map((c) => "/" + escapar(c)).join(" ") : ""}</span>
+        <span class="chip">${p.estado === "ok" ? "OK" : "ERROR"}</span>
+      </div>`).join("") ||
+      '<div class="pie">No hay plugins todavía. Copiá comandos/ejemplo.py y armá el tuyo.</div>';
+  } catch (error) {
+    $("lista-plugins").textContent = "No pude leer los plugins.";
+  }
+}
+
+async function recargarPlugins() {
+  $("salida-plugins").textContent = "Recargando…";
+  try {
+    const respuesta = await fetch("/api/plugins", { method: "POST" });
+    const d = await respuesta.json();
+    $("salida-plugins").textContent = d.mensaje || "";
+    cargarPlugins();
+    estado();
+  } catch (error) {
+    $("salida-plugins").textContent = "No pude recargar los plugins.";
+  }
+}
+
+async function carpetaPlugins() {
+  try {
+    const d = await (await fetch("/api/plugins/carpeta", { method: "POST" })).json();
+    $("salida-plugins").textContent = d.mensaje || "";
+  } catch (error) {
+    $("salida-plugins").textContent = "No pude abrir la carpeta.";
+  }
+}
+
 async function cargarComandos() {
   try {
     const respuesta = await fetch("/api/comandos", { cache: "no-store" });
@@ -487,7 +610,9 @@ async function alternarComando(nombre, casilla) {
 
 estado();
 metricas();
+estadoRemoto();
 setInterval(estado, 2000);
+setInterval(estadoRemoto, 30000);
 setInterval(metricas, 3000);
 setInterval(registro, 3000);
 </script>
