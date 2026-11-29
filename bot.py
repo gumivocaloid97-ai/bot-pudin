@@ -16,6 +16,7 @@ import unicodedata
 import time
 import os
 import random
+import re
 from pathlib import Path
 
 def _tomar_candado(puerto: int = 47777):
@@ -108,6 +109,11 @@ except ModuleNotFoundError:
     tickets = None
 
 try:
+    import moderacion
+except ModuleNotFoundError:
+    moderacion = None
+
+try:
     import colores
 except ModuleNotFoundError:
     colores = None
@@ -143,6 +149,7 @@ CANAL_GENERAL = 1575699461777260645
 CANAL_REGISTRO = 1575850818802810961  # 📋・registro (staff)
 
 ANTISPAM = vigilancia.AntiSpam() if vigilancia else None
+RAID = vigilancia.AntiRaid() if vigilancia else None
 
 ROL_DONADOR = 1575724468574224395  # 💎 Donador (Pudines)
 ROL_HABITUAL = 1575724469954027682  # ⭐ Pudin Fiel
@@ -753,6 +760,23 @@ async def antes_de_circulos() -> None:
 async def on_member_join(member: discord.Member) -> None:
     if member.bot:
         return
+    if RAID is not None and RAID.registrar(member.guild.id):
+        joven = RAID.sospechosa(member)
+        if joven:
+            try:
+                await member.kick(reason="Anti-raid: cuenta recien creada durante una ola de ingresos")
+            except discord.HTTPException:
+                pass
+        await registrar(
+            member.guild,
+            "Posible raid",
+            f"Entraron muchas cuentas juntas. **{member}** `{member.id}`"
+            f" (cuenta creada {discord.utils.format_dt(member.created_at, 'R')})"
+            + ("\n**Expulsada** por ser cuenta nueva." if joven else "\nLa deje entrar pero queda anotada."),
+            0xE74C3C,
+        )
+        if joven:
+            return
     pendiente = " (falta aceptar las reglas)" if member.pending else ""
     await registrar(member.guild, "Entro un miembro", f"{member.mention} `{member}`{pendiente}", 0x2ECC71)
     # con el filtro de entrada la bienvenida espera a que acepte las reglas
@@ -1407,6 +1431,7 @@ def embeds_guia() -> list[discord.Embed]:
             "`/saltar` — Pasa al siguiente tema\n"
             "`/parar` — Corta y limpia la cola\n"
             "`/cola` — Muestra lo que viene\n"
+            "`/filtro` — Bassboost, nightcore, vaporwave, 8D, radio\n"
             "`/controles` — Abre el panel de botones\n"
             "`/salir` — El bot se va del canal de voz"
         ),
@@ -1435,7 +1460,8 @@ def embeds_guia() -> list[discord.Embed]:
             "`/encuesta` — Crea una votación con botones\n"
             "`/recordar` — Te aviso en X tiempo\n"
             "`/cumple` — Guardá tu cumpleaños\n"
-            "`/sorteo` — Sorteo con botón de participar"
+            "`/sorteo` — Sorteo con botón de participar\n"
+            "`/meme` — Arma un meme con dos textos"
         ),
         color=0x3498DB,
     )
@@ -1450,7 +1476,8 @@ def embeds_guia() -> list[discord.Embed]:
             "`/usuario` — Info de un miembro\n"
             "`/diagnostico` 🔒 — Estado técnico\n"
             "`/actualizar` 🔒 — Busca actualizaciones\n`/reiniciar` 🔒 — Reinicia el bot\n"
-            "`/borrar` · `/expulsar` · `/banear` · `/silenciar` 🔒 — Moderación"
+            "`/borrar` · `/expulsar` · `/banear` · `/silenciar` 🔒 — Moderación\n"
+            "`/warn` · `/warns` · `/unwarn` 🔒 — Advertencias (3 y se silencia solo)"
         ),
         color=0x95A5A6,
     )
@@ -2073,6 +2100,75 @@ async def comando_salir(interaction: discord.Interaction) -> None:
     await interaction.response.send_message("Listo, sali del canal de voz.")
 
 
+# ---------- filtro de audio y memes ----------
+FILTROS_MUSICA = ("ninguno", "bassboost", "nightcore", "vaporwave", "8d", "radio", "cafe")
+
+
+@tree.command(name="filtro", description="Cambia el filtro de audio de la musica (bassboost, nightcore...)")
+@app_commands.describe(nombre="Que efecto querés")
+@app_commands.choices(
+    nombre=[app_commands.Choice(name=nombre, value=nombre) for nombre in FILTROS_MUSICA]
+)
+async def comando_filtro(
+    interaction: discord.Interaction,
+    nombre: app_commands.Choice[str],
+) -> None:
+    if musica is None:
+        await interaction.response.send_message("La musica no esta disponible.", ephemeral=True)
+        return
+    if interaction.user.voice is None or interaction.user.voice.channel is None:
+        await interaction.response.send_message("Primero entra a un canal de voz.", ephemeral=True)
+        return
+    rep = reproductor_de(interaction.guild)
+    aplicado = rep.fijar_filtro(nombre.value)
+    if aplicado == "ninguno":
+        texto = "Saque el filtro: suena normal."
+    else:
+        texto = f"Filtro **{aplicado}** puesto. Si estaba sonando algo, lo retome donde iba."
+    await interaction.response.send_message(texto)
+
+
+PLANTILLAS_MEME = (
+    ("drake", "Drake"),
+    ("db", "Novio distraído"),
+    ("fine", "This is fine"),
+    ("buzz", "Buzz y los memes"),
+    ("success", "Éxito"),
+    ("gru", "El plan de Gru"),
+    ("doge", "Doge"),
+    ("rollsafe", "Pensador"),
+)
+
+
+def _texto_meme(texto: str) -> str:
+    """Lo que la API de memes entiende: sin acentos, con _ en vez de espacios."""
+    plano = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
+    plano = re.sub(r"[^A-Za-z0-9\- ]", "", plano).strip()
+    return plano.replace(" ", "_").replace("-", "--") or "_"
+
+
+@tree.command(name="meme", description="Arma un meme con una plantilla y dos textos")
+@app_commands.describe(arriba="Texto de arriba", abajo="Texto de abajo")
+@app_commands.choices(
+    plantilla=[app_commands.Choice(name=rotulo, value=clave) for clave, rotulo in PLANTILLAS_MEME]
+)
+async def comando_meme(
+    interaction: discord.Interaction,
+    arriba: str,
+    abajo: str = "",
+    plantilla: app_commands.Choice[str] | None = None,
+) -> None:
+    clave = plantilla.value if plantilla is not None else "drake"
+    enlace = (
+        f"https://api.memegen.link/images/{clave}/"
+        f"{_texto_meme(arriba)}/{_texto_meme(abajo)}.png?width=700"
+    )
+    embed = discord.Embed(color=0xF1C40F)
+    embed.set_image(url=enlace)
+    embed.set_footer(text=f"Pedido por {interaction.user.display_name}")
+    await interaction.response.send_message(embed=embed)
+
+
 # ---------- moderacion ----------
 def tiene(interaction: discord.Interaction, **permisos: bool) -> bool:
     p = interaction.user.guild_permissions
@@ -2151,6 +2247,131 @@ async def comando_silenciar(
         await interaction.response.send_message("No pude silenciarlo: su rol esta por encima del mio.", ephemeral=True)
         return
     await interaction.response.send_message(f"**{usuario}** silenciado por {minutos} minutos. Motivo: {motivo}")
+
+
+# ---------- advertencias ----------
+def _fecha(marca: float) -> str:
+    return discord.utils.format_dt(
+        datetime.datetime.fromtimestamp(marca, datetime.timezone.utc), "d"
+    )
+
+
+@tree.command(name="warn", description="Le pone una advertencia a un miembro (a las 3 se silencia solo)")
+@app_commands.describe(usuario="A quien advertir", motivo="Por que")
+@app_commands.default_permissions(moderate_members=True)
+async def comando_warn(
+    interaction: discord.Interaction,
+    usuario: discord.Member,
+    motivo: str = "sin motivo",
+) -> None:
+    if not tiene(interaction, moderate_members=True):
+        await negar(interaction, "Advertir miembros")
+        return
+    if moderacion is None:
+        await interaction.response.send_message(
+            "Falta el archivo moderacion.py en la carpeta del bot.", ephemeral=True
+        )
+        return
+    if usuario.bot:
+        await interaction.response.send_message("Los bots no juntan advertencias.", ephemeral=True)
+        return
+    if usuario.id == interaction.user.id:
+        await interaction.response.send_message("No te podes advertir a vos mismo.", ephemeral=True)
+        return
+
+    total = moderacion.agregar(interaction.guild.id, usuario.id, interaction.user.id, motivo)
+    partes = [f"**{usuario}** tiene **{total}** advertencia(s). Motivo: {motivo}"]
+    silenciado = False
+    if moderacion.toca_silenciar(total):
+        try:
+            await usuario.timeout(
+                datetime.timedelta(minutes=moderacion.MINUTOS_SILENCIO),
+                reason=f"{total} advertencias: {motivo}",
+            )
+            silenciado = True
+            partes.append(
+                f"Llego a {total} y lo silencie {moderacion.MINUTOS_SILENCIO} minutos."
+            )
+        except discord.Forbidden:
+            partes.append("No pude silenciarlo: su rol esta por encima del mio.")
+        except discord.HTTPException as error:
+            partes.append(f"No pude silenciarlo ({error}).")
+    else:
+        faltan = moderacion.LIMITE_SILENCIO - (total % moderacion.LIMITE_SILENCIO)
+        partes.append(f"Con {faltan} mas lo silencio solo.")
+
+    await interaction.response.send_message("\n".join(partes))
+    await registrar(
+        interaction.guild,
+        "Advertencia",
+        f"{usuario.mention} `{usuario.id}` — {total} en total"
+        f"{' (silenciado)' if silenciado else ''}\nMotivo: {motivo}\nPor: {interaction.user}",
+        0xE67E22 if not silenciado else 0xC0392B,
+    )
+
+
+@tree.command(name="warns", description="Muestra el historial de advertencias de un miembro")
+@app_commands.describe(usuario="De quien querés ver las advertencias")
+@app_commands.default_permissions(moderate_members=True)
+async def comando_warns(
+    interaction: discord.Interaction,
+    usuario: discord.Member,
+) -> None:
+    if not tiene(interaction, moderate_members=True):
+        await negar(interaction, "Ver advertencias")
+        return
+    if moderacion is None:
+        await interaction.response.send_message("Falta moderacion.py.", ephemeral=True)
+        return
+    filas = moderacion.listar(interaction.guild.id, usuario.id)
+    if not filas:
+        await interaction.response.send_message(
+            f"**{usuario}** no tiene advertencias. Bien ahi.", ephemeral=True
+        )
+        return
+    lineas = [
+        f"`{numero}.` {_fecha(fila['cuando'])} — {fila['motivo']} (por <@{fila['por']}>)"
+        for numero, fila in enumerate(filas, 1)
+    ]
+    embed = discord.Embed(
+        title=f"Advertencias de {usuario.display_name}",
+        description="\n".join(lineas)[:4000],
+        color=0xE67E22,
+    )
+    embed.set_footer(text=f"{len(filas)} en total · /unwarn para sacar una")
+    await interaction.response.send_message(embed=embed, ephemeral=True)
+
+
+@tree.command(name="unwarn", description="Saca una advertencia (o todas) de un miembro")
+@app_commands.describe(usuario="A quien", numero="Cual sacar (vacío = todas)")
+@app_commands.default_permissions(moderate_members=True)
+async def comando_unwarn(
+    interaction: discord.Interaction,
+    usuario: discord.Member,
+    numero: app_commands.Range[int, 1, 999] | None = None,
+) -> None:
+    if not tiene(interaction, moderate_members=True):
+        await negar(interaction, "Sacar advertencias")
+        return
+    if moderacion is None:
+        await interaction.response.send_message("Falta moderacion.py.", ephemeral=True)
+        return
+    sacadas = moderacion.quitar(interaction.guild.id, usuario.id, numero)
+    if not sacadas:
+        await interaction.response.send_message(
+            "No encontre esa advertencia (mira `/warns`).", ephemeral=True
+        )
+        return
+    quedan = moderacion.total(interaction.guild.id, usuario.id)
+    await interaction.response.send_message(
+        f"Saque {sacadas} advertencia(s) de **{usuario}**. Le quedan {quedan}."
+    )
+    await registrar(
+        interaction.guild,
+        "Advertencia quitada",
+        f"{usuario.mention} — le quedan {quedan}\nPor: {interaction.user}",
+        0x2ECC71,
+    )
 
 
 # ---------- utilidad ----------
