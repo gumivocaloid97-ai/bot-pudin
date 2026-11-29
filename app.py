@@ -939,7 +939,7 @@ class Ventana:
                 self.boton_arrancar.configure(disabledforeground="#5c6470")
             return
 
-        self.version.configure(text="v" + str(datos.get("version", "—")))
+        self.version.configure(text=str(datos.get("version", "—")))
         # Ojo: el actualizador escribe version.txt antes de bajar los archivos.
         # Reinicio recien cuando el bot ya volvio a arrancar con la version nueva
         # (los archivos estan completos) o cuando el cambio se sostiene un rato.
