@@ -702,6 +702,8 @@ class Reproductor:
         self.fuente: discord.PCMVolumeTransformer | None = None
         self.colchon: Colchon | None = None
         self.cortes_totales = 0
+        self._guardando = None
+        self._callado_hasta = 0.0
         self.volumen = 1.0
         self.inicio: float | None = None
         self.pausado_desde: float | None = None
@@ -876,6 +878,19 @@ class Reproductor:
             await self._avanzar()
         except Exception as error:
             log.error("No pude volver al canal de voz: %s", error)
+
+    def _anotar_seguido(self) -> None:
+        """Anota por donde va cada 15 s: si el bot se reinicia, sigue ahi."""
+        if self._guardando is not None and not self._guardando.done():
+            return
+        self._guardando = self.client.loop.create_task(self._bucle_anotar())
+
+    async def _bucle_anotar(self) -> None:
+        while self.voz is not None and (self.voz.is_playing() or self.voz.is_paused()):
+            if self.actual is None:
+                return
+            self.guardar_estado()
+            await asyncio.sleep(15)
 
     def diagnostico(self) -> dict:
         """Todo lo que hace falta para entender un corte de audio."""
@@ -1244,6 +1259,8 @@ class Reproductor:
     # reproduccion
 
     def _al_terminar(self, error: Exception | None) -> None:
+        if time.monotonic() < self._callado_hasta:
+            return
         colchon = self.colchon
         if colchon is not None and colchon.cortes:
             self.cortes_totales += colchon.cortes
@@ -1372,7 +1389,16 @@ class Reproductor:
                 self.inicio = time.monotonic() - pista.desde
                 self.pausado_desde = None
                 self.guardar_estado()
-                self.voz.play(self.fuente, after=self._al_terminar)
+                try:
+                    self.voz.play(self.fuente, after=self._al_terminar)
+                except discord.ClientException:
+                    # Ya habia audio de otra conexion: lo corto y arranco igual.
+                    log.info("Habia audio viejo sonando; lo corto y arranco el tema")
+                    self._callado_hasta = time.monotonic() + 1.0
+                    self.voz.stop()
+                    await asyncio.sleep(0.3)
+                    self.voz.play(self.fuente, after=self._al_terminar)
+                self._anotar_seguido()
                 log.info("Reproduciendo: %s", pista.titulo)
                 try:
                     await self._mostrar_panel()
