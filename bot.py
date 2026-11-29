@@ -874,6 +874,7 @@ async def on_ready() -> None:
             recargar_modulos=recargar_calientes,
             reproductores=reproductores,
             publicar_guias=_publicar_guia_pedida,
+            acomodar_edades=_acomodar_edades_pedido,
         )
         if not _PANEL_LISTO:
             # pasa al reiniciar: la copia vieja todavia tiene el puerto tomado
@@ -892,6 +893,13 @@ async def on_ready() -> None:
     for servidor in client.guilds:
         log.info("Servidor: %s | miembros: %s", servidor.name, servidor.member_count)
     principal = client.get_guild(SERVIDOR_PRINCIPAL) or (client.guilds[0] if client.guilds else None)
+    if edad is not None and principal is not None:
+        try:
+            hechos = await edad.acomodar(principal)
+            if hechos:
+                log.info("Roles de edad: %s", ", ".join(hechos))
+        except Exception as error:  # noqa: BLE001
+            log.warning("No pude acomodar los roles de edad: %s", error)
     await _guardar_icono(principal)
     await _avatar_del_servidor(principal)
 
@@ -2178,6 +2186,17 @@ async def _publicar_en(cual: str, canal) -> "discord.Message | None":
     mensaje = await canal.send(embeds=embeds)
     guia.recordar(cual, canal.id, mensaje.id)
     return mensaje
+
+
+async def _acomodar_edades_pedido() -> str:
+    """Desde la consola del panel: deja los roles de edad al fondo."""
+    if edad is None:
+        return "Falta edad.py."
+    gremio = client.get_guild(SERVIDOR_PRINCIPAL) or (client.guilds[0] if client.guilds else None)
+    if gremio is None:
+        return "No estoy en ningun servidor."
+    hechos = await edad.acomodar(gremio)
+    return "\n".join(hechos) if hechos else "Ya estaban como secundarios."
 
 
 async def _publicar_guia_pedida() -> str:
