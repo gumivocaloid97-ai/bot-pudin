@@ -22,6 +22,9 @@ PROTEGIDOS = {
     "anuncios", "anuncio", "avisos", "info", "informacion",
     "bienvenida", "presentaciones", "donaciones", "niveles", "panel",
     "tickets", "ticket", "sorteos",
+    # registros: son la memoria del servidor, no se borran nunca
+    "registro", "registros", "reportes", "reporte", "auditoria", "logs", "log",
+    "sanciones", "warns", "edad", "verificacion",
 }
 
 
@@ -99,11 +102,18 @@ async def limpiar_canal(canal: discord.TextChannel, cantidad: int = 100) -> int:
         async for mensaje in canal.history(limit=max(1, min(cantidad, 500))):
             if mensaje.author.id != canal.guild.me.id or mensaje.pinned:
                 continue
+            if es_panel(mensaje):
+                continue
             elegidos.append(mensaje)
     except discord.HTTPException as error:
         log.warning("No pude leer %s: %s", canal.name, error)
         return 0
     return await _borrar(canal, elegidos)
+
+
+def es_panel(mensaje) -> bool:
+    """Un mensaje con botones o menus es un panel: borrarlo deja el canal sin nada."""
+    return bool(mensaje.components)
 
 
 async def candidatos(gremio: discord.Guild, horas: int = 24, tope: int = 200):
@@ -119,6 +129,8 @@ async def candidatos(gremio: discord.Guild, horas: int = 24, tope: int = 200):
         try:
             async for mensaje in canal.history(limit=tope):
                 if mensaje.author.id != gremio.me.id or mensaje.pinned:
+                    continue
+                if es_panel(mensaje):
                     continue
                 if mensaje.created_at.timestamp() > limite:
                     continue
