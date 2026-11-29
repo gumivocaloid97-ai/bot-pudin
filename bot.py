@@ -813,12 +813,9 @@ async def _refrescar_guias() -> None:
     """Edita las guias ya publicadas para que muestren los comandos de esta version."""
     if guia is None:
         return
-    pendientes = {
-        "comandos": lambda: embeds_guia(),
-        "staff": lambda: guia.embeds_staff(tree, version_actual()),
-    }
+    pendientes = ("comandos", "staff")
     datos = guia.leer()
-    for cual, armar in pendientes.items():
+    for cual in pendientes:
         anotado = datos.get(cual) or {}
         if not (anotado.get("canal") and anotado.get("mensaje")):
             continue
@@ -826,8 +823,7 @@ async def _refrescar_guias() -> None:
         if canal is None:
             continue
         try:
-            mensaje = await canal.fetch_message(int(anotado["mensaje"]))
-            await mensaje.edit(embeds=armar())
+            await _publicar_en(cual, canal)
             log.info("Guia de %s puesta al dia", cual)
         except Exception as error:  # noqa: BLE001
             log.warning("No pude poner al dia la guia de %s: %s", cual, error)
@@ -839,6 +835,7 @@ async def on_ready() -> None:
     if seguridad is not None:
         for aviso in seguridad.revisar(Path(__file__).resolve().parent):
             log.warning("Seguridad: %s", aviso)
+    await _publicar_guias_iniciales()
     await _refrescar_guias()
     if antibot is not None:
         antibot.sembrar(client.user.id, client.user.name)
@@ -876,6 +873,7 @@ async def on_ready() -> None:
             recargar_plugins=recargar_plugins,
             recargar_modulos=recargar_calientes,
             reproductores=reproductores,
+            publicar_guias=_publicar_guia_pedida,
         )
         if not _PANEL_LISTO:
             # pasa al reiniciar: la copia vieja todavia tiene el puerto tomado
@@ -2128,32 +2126,112 @@ async def comando_radio_tema(
     await interaction.response.send_message(f"Saque `{encontrado}`.", ephemeral=True)
 
 
+# canales donde va cada guia, en orden de preferencia
+CANALES_GUIA = {
+    "comandos": ("comandos", "comando", "guia", "guia-comandos", "comandos-bot"),
+    "staff": ("staff", "mod-staff", "staff-general", "moderacion", "equipo"),
+}
+
+
+def _sin_acentos(texto: str) -> str:
+    return "".join(
+        letra for letra in unicodedata.normalize("NFKD", texto.casefold())
+        if not unicodedata.combining(letra)
+    )
+
+
+def _buscar_canal(nombres) -> "discord.TextChannel | None":
+    """El canal de la guia: primero el nombre exacto, despues el que lo contiene."""
+    gremio = client.get_guild(SERVIDOR_PRINCIPAL) or (client.guilds[0] if client.guilds else None)
+    if gremio is None:
+        return None
+    por_nombre = {}
+    for canal in gremio.text_channels:
+        por_nombre.setdefault(_sin_acentos(canal.name), canal)
+    for nombre in nombres:
+        if nombre in por_nombre:
+            return por_nombre[nombre]
+
+    candidatos = [
+        canal
+        for canal in gremio.text_channels
+        if any(nombre in _sin_acentos(canal.name) for nombre in nombres)
+    ]
+    if not candidatos:
+        return None
+    candidatos.sort(key=lambda canal: len(canal.name))
+    return candidatos[0]
+
+
+async def _publicar_en(cual: str, canal) -> "discord.Message | None":
+    """Manda la guia al canal o edita la que ya estaba, y la deja anotada."""
+    embeds = guia.embeds_staff(tree, version_actual()) if cual == "staff" else embeds_guia()
+    if not embeds:
+        return None
+    anotado = guia.leer().get(cual) or {}
+    if anotado.get("canal") == canal.id and anotado.get("mensaje"):
+        try:
+            viejo = await canal.fetch_message(int(anotado["mensaje"]))
+            return await viejo.edit(embeds=embeds)
+        except Exception:  # noqa: BLE001
+            pass
+    mensaje = await canal.send(embeds=embeds)
+    guia.recordar(cual, canal.id, mensaje.id)
+    return mensaje
+
+
+async def _publicar_guia_pedida() -> str:
+    """Desde la consola del panel: publica lo que falte y pone al dia lo que hay."""
+    if guia is None:
+        return "Falta guia.py."
+    await _publicar_guias_iniciales()
+    await _refrescar_guias()
+    anotadas = guia.leer()
+    partes = []
+    for cual in CANALES_GUIA:
+        anotado = anotadas.get(cual) or {}
+        if anotado.get("canal"):
+            partes.append(f"{cual}: <#{anotado['canal']}> mensaje {anotado.get('mensaje')}")
+        else:
+            partes.append(f"{cual}: sin publicar")
+    return "\n".join(partes)
+
+
+async def _publicar_guias_iniciales() -> None:
+    """Si nunca se publicaron, las pone en #comandos y #staff sin que nadie las pida."""
+    if guia is None:
+        return
+    anotadas = guia.leer()
+    for cual, nombres in CANALES_GUIA.items():
+        if (anotadas.get(cual) or {}).get("mensaje"):
+            continue
+        canal = _buscar_canal(nombres)
+        if canal is None:
+            log.info("No encontre el canal de la guia de %s (%s)", cual, ", ".join(nombres))
+            continue
+        try:
+            mensaje = await _publicar_en(cual, canal)
+            if mensaje is not None:
+                log.info("Guia de %s publicada en #%s", cual, canal.name)
+        except Exception as error:  # noqa: BLE001
+            log.warning("No pude publicar la guia de %s en #%s: %s", cual, canal.name, error)
+
+
 async def _publicar_guia(interaction: discord.Interaction, cual: str, canal=None) -> None:
-    """Publica la guia en el canal y la deja anotada para mantenerla al dia."""
+    """Publica la guia en el canal que pida y la deja anotada."""
     if guia is None:
         await interaction.response.send_message("Falta guia.py.", ephemeral=True)
         return
     destino = canal or interaction.channel
-    embeds = (
-        guia.embeds_staff(tree, version_actual()) if cual == "staff" else embeds_guia()
-    )
-    if not embeds:
-        await interaction.response.send_message("No tengo comandos para mostrar.", ephemeral=True)
-        return
     await interaction.response.defer(ephemeral=True)
-
-    anotado = guia.leer().get(cual) or {}
-    mensaje = None
-    if anotado.get("canal") == destino.id and anotado.get("mensaje"):
-        try:
-            viejo = await destino.fetch_message(int(anotado["mensaje"]))
-            mensaje = await viejo.edit(embeds=embeds)
-        except Exception:  # noqa: BLE001
-            mensaje = None
+    try:
+        mensaje = await _publicar_en(cual, destino)
+    except Exception as error:  # noqa: BLE001
+        await interaction.followup.send(f"No pude publicarla: {error}", ephemeral=True)
+        return
     if mensaje is None:
-        mensaje = await destino.send(embeds=embeds)
-
-    guia.recordar(cual, destino.id, mensaje.id)
+        await interaction.followup.send("No tengo comandos para mostrar.", ephemeral=True)
+        return
     await interaction.followup.send(
         f"Guia publicada en {destino.mention}. La actualizo sola en cada version.",
         ephemeral=True,
