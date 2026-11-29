@@ -337,7 +337,7 @@ def _ultimas_lineas(cantidad: int) -> list[str]:
 
 async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None,
                   recargar_modulos=None, publicar_guias=None, acomodar_edades=None,
-                  cocinado=None, estilo=None) -> bool:
+                  cocinado=None, estilo=None, barrido=None) -> bool:
     """Prende el panel. Si el puerto esta ocupado o falta aiohttp, el bot sigue igual."""
     try:
         from aiohttp import web
@@ -756,8 +756,12 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
             return (
                 "ordenes: estado · say <texto> · anuncio <texto> · decir <canal_id> <texto> · "
                 "mantenimiento on|off · recargar · comandos · plugins · voz · "
-                "bots [permitir|echar <id>] · seguridad · permisos · guias · edades · cocinado · estilo · reiniciar"
+                "bots [permitir|echar <id>] · seguridad · permisos · guias · edades · cocinado · estilo · barrido · reiniciar"
             )
+        if verbo == "barrido":
+            if barrido is None:
+                return "Esta version no sabe de barrido."
+            return await barrido(resto)
         if verbo == "estilo":
             if estilo is None:
                 return "Esta version no sabe de estetica de roles."
