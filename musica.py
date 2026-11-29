@@ -19,6 +19,17 @@ import yt_dlp
 
 log = logging.getLogger("pudin.musica")
 
+# filtros de audio: se le pasan a ffmpeg con -af
+FILTROS = {
+    "ninguno": "",
+    "bassboost": "bass=g=12,dynaudnorm=f=200",
+    "nightcore": "asetrate=48000*1.25,aresample=48000",
+    "vaporwave": "asetrate=48000*0.8,aresample=48000",
+    "8d": "apulsator=hz=0.1",
+    "radio": "highpass=f=300,lowpass=f=3400",
+    "cafe": "lowpass=f=1200,highpass=f=90",
+}
+
 # yt-dlp necesita un motor de JavaScript (deno) para descifrar YouTube.
 # En el paquete portable viene en la carpeta bin/, al lado de este archivo.
 _CARPETA_BIN = Path(__file__).resolve().parent / "bin"
@@ -610,6 +621,8 @@ class Reproductor:
         self._avisado_cookies = False
         self._cargando = False
         self._variante_ok: dict | None = None
+        self.filtro_nombre = "ninguno"
+        self._rehacer = False
 
     async def buscar(self, consulta: str) -> list[Pista]:
         """Devuelve las pistas a encolar. Una lista de YouTube devuelve todas."""
@@ -831,6 +844,7 @@ class Reproductor:
             "voz": self.canal_voz.id,
             "texto": getattr(self.canal_texto, "id", None),
             "volumen": self.volumen,
+            "filtro": self.filtro_nombre,
             "repeticion": self.repeticion,
             "aleatorio": self.aleatorio,
             "actual": {
@@ -886,6 +900,8 @@ class Reproductor:
 
         self.canal_texto = guild.get_channel(datos.get("texto") or 0) or canal_voz
         self.volumen = float(datos.get("volumen") or 1.0)
+        filtro = str(datos.get("filtro") or "ninguno")
+        self.filtro_nombre = filtro if filtro in FILTROS else "ninguno"
         self.repeticion = datos.get("repeticion") or "no"
         self.aleatorio = bool(datos.get("aleatorio"))
         conectado = False
@@ -932,6 +948,23 @@ class Reproductor:
         if resto > 0:
             lineas.append(f"... y {resto} mas")
         return "\n".join(lineas)
+
+    def _opciones_ffmpeg(self) -> str:
+        filtro = FILTROS.get(self.filtro_nombre, "")
+        return f"-vn -af {filtro}" if filtro else "-vn"
+
+    def fijar_filtro(self, nombre: str) -> str:
+        """Cambia el filtro de audio. Si hay algo sonando, lo retoma donde estaba."""
+        nombre = (nombre or "ninguno").lower()
+        if nombre not in FILTROS:
+            nombre = "ninguno"
+        self.filtro_nombre = nombre
+        self.guardar_estado()
+        if self.voz is not None and self.voz.is_playing() and self.actual is not None:
+            self.actual.desde = self._transcurrido()
+            self._rehacer = True
+            self.voz.stop()  # _al_terminar lo vuelve a poner con el filtro nuevo
+        return nombre
 
     def fijar_volumen(self, valor: float) -> float:
         self.volumen = max(0.0, min(1.5, float(valor)))
@@ -1104,6 +1137,14 @@ class Reproductor:
     # reproduccion
 
     def _al_terminar(self, error: Exception | None) -> None:
+        if getattr(self, "_rehacer", False):
+            self._rehacer = False
+            if self.actual is not None:
+                self.cola.appendleft(self.actual)
+            self.client.loop.call_soon_threadsafe(
+                lambda: asyncio.ensure_future(self._avanzar())
+            )
+            return
         if error:
             log.error("Error de reproduccion: %s", error)
         self.client.loop.call_soon_threadsafe(
@@ -1197,14 +1238,14 @@ class Reproductor:
                         pista.url_directa,
                         executable=ruta_ffmpeg() or "ffmpeg",
                         before_options=" ".join(shlex.quote(opcion) for opcion in antes),
-                        options="-vn",
+                        options=self._opciones_ffmpeg(),
                     )
                 else:
                     fuente = discord.FFmpegPCMAudio(
                         str(pista.archivo),
                         executable=ruta_ffmpeg() or "ffmpeg",
                         before_options=f"-ss {pista.desde:.2f}" if pista.desde else None,
-                        options="-vn",
+                        options=self._opciones_ffmpeg(),
                     )
 
                 self._cargando = False
