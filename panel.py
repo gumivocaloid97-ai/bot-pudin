@@ -8,8 +8,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import secrets
 import socket
+import subprocess
 import sys
 import time
 from datetime import datetime
@@ -25,8 +27,17 @@ CANAL_GENERAL = 1575699461777260645
 PUERTO_REMOTO = 8778
 MINUTOS_REMOTO = 120
 
-_REMOTO = {"sitio": None, "clave": "", "hasta": 0.0}
+_ACCESO = {"clave": "", "hasta": 0.0}
+_REMOTO = {"sitio": None}
+_TUNEL = {"proceso": None, "url": "", "error": "", "arrancando": False}
 _APP = {"aplicacion": None}
+
+EXE_TUNEL = "cloudflared.exe" if sys.platform == "win32" else "cloudflared"
+BAJADAS_TUNEL = {
+    "win32": "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe",
+    "darwin": "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-amd64.tgz",
+}
+BAJADA_LINUX = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64"
 
 log = logging.getLogger("pudin")
 
@@ -79,22 +90,41 @@ def _version() -> str:
 
 PAGINA_CLAVE = """<!doctype html><html lang="es"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark light">
 <title>Bot Pudin · clave</title>
 <style>
-body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0e1014;color:#e9ecf1;
-font:16px/1.5 "Segoe UI",system-ui,sans-serif}
-form{background:#161a20;border:1px solid #282e38;border-radius:16px;padding:26px;width:min(340px,88vw)}
-h1{font-size:18px;margin:0 0 6px}p{color:#8b93a1;font-size:13px;margin:0 0 16px}
-input{width:100%;box-sizing:border-box;font:inherit;padding:11px 13px;border-radius:11px;
-border:1px solid #282e38;background:#1d222a;color:#e9ecf1;margin-bottom:12px}
-button{width:100%;font:inherit;font-weight:600;padding:11px;border-radius:11px;border:1px solid #3ddc97;
-background:rgba(61,220,151,.15);color:#3ddc97;cursor:pointer}
+  :root{--fondo:#0a0c10;--panel:#12151c;--borde:#242a35;--texto:#e8ecf3;--tenue:#7b8595;--verde:#3ddc97}
+  @media (prefers-color-scheme: light){
+    :root{--fondo:#eef1f6;--panel:#ffffff;--borde:#dbe1ea;--texto:#111721;--tenue:#697487;--verde:#0f9c67}
+  }
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--fondo);color:var(--texto);
+    font:16px/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;padding:20px}
+  form{background:var(--panel);border:1px solid var(--borde);border-radius:20px;padding:28px 26px;
+    width:min(360px,100%);box-shadow:0 30px 60px -30px rgba(0,0,0,.6)}
+  .marca{display:flex;align-items:center;gap:11px;margin-bottom:18px}
+  .logo{width:40px;height:40px;border-radius:13px;display:grid;place-items:center;font-size:20px;
+    background:linear-gradient(160deg,#3d2f22,#1d1712);border:1px solid #4a3628}
+  h1{font-size:17px;margin:0}
+  .sub{color:var(--tenue);font-size:12.5px}
+  p{color:var(--tenue);font-size:13px;margin:0 0 16px}
+  input{width:100%;font:inherit;font-size:17px;letter-spacing:4px;text-align:center;padding:12px;
+    border-radius:12px;border:1px solid var(--borde);background:transparent;color:var(--texto);
+    margin-bottom:12px;font-family:"Cascadia Mono",Consolas,monospace}
+  input:focus{outline:none;border-color:var(--verde);box-shadow:0 0 0 3px rgba(61,220,151,.18)}
+  button{width:100%;font:inherit;font-weight:650;padding:12px;border-radius:12px;border:1px solid var(--verde);
+    background:rgba(61,220,151,.14);color:var(--verde);cursor:pointer}
+  button:hover{background:rgba(61,220,151,.22)}
+  .pie{margin:14px 0 0;font-size:11.5px;color:var(--tenue);text-align:center}
 </style>
 <form method="get">
-<h1>🍮 Panel de Bot Pudin</h1>
-<p>Poné la clave que muestra el panel en la compu.</p>
-<input name="clave" placeholder="clave" autofocus autocomplete="off">
-<button>Entrar</button>
+  <div class="marca"><div class="logo">🍮</div>
+    <div><h1>Panel de Bot Pudin</h1><div class="sub">acceso protegido</div></div></div>
+  <p>Poné la clave que muestra el panel en la compu.</p>
+  <input name="clave" placeholder="••••••" autofocus autocomplete="off" maxlength="12"
+         inputmode="latin" spellcheck="false">
+  <button>Entrar</button>
+  <p class="pie">Si no la sabés, mirá la tarjeta “Ver el panel desde afuera”.</p>
 </form></html>"""
 
 
@@ -112,12 +142,139 @@ def _ip_local() -> str:
             return "127.0.0.1"
 
 
+def _clave_vigente() -> str:
+    """La clave compartida entre el acceso wifi y el tunel. Vacia si vencio."""
+    if not _ACCESO["clave"] or time.time() >= _ACCESO["hasta"]:
+        return ""
+    return _ACCESO["clave"]
+
+
+def _clave_nueva() -> str:
+    _ACCESO["clave"] = secrets.token_hex(3)
+    _ACCESO["hasta"] = time.time() + MINUTOS_REMOTO * 60
+    return _ACCESO["clave"]
+
+
+def _minutos_que_quedan() -> int:
+    return max(0, int((_ACCESO["hasta"] - time.time()) / 60)) if _clave_vigente() else 0
+
+
 def _remoto_activo() -> bool:
-    if _REMOTO["sitio"] is None:
+    return _REMOTO["sitio"] is not None and bool(_clave_vigente())
+
+
+def _tunel_activo() -> bool:
+    proceso = _TUNEL["proceso"]
+    if proceso is None or proceso.returncode is not None:
         return False
-    if time.time() > _REMOTO["hasta"]:
-        return False
-    return True
+    return bool(_TUNEL["url"]) and bool(_clave_vigente())
+
+
+def _ruta_tunel() -> Path:
+    return CARPETA / EXE_TUNEL
+
+
+async def _bajar_cloudflared() -> Path:
+    """Baja cloudflared oficial de Cloudflare la primera vez."""
+    import urllib.request
+
+    destino = _ruta_tunel()
+    if destino.exists():
+        return destino
+    if sys.platform == "darwin":
+        raise RuntimeError("en Mac bajalo a mano desde cloudflare.com/cloudflared")
+    url = BAJADAS_TUNEL.get(sys.platform, BAJADA_LINUX)
+    log.info("Bajando cloudflared de %s", url)
+
+    def bajar() -> None:
+        with urllib.request.urlopen(url, timeout=90) as respuesta:
+            datos = respuesta.read()
+        if len(datos) < 1_000_000:
+            raise RuntimeError("la descarga vino incompleta")
+        destino.write_bytes(datos)
+        if sys.platform != "win32":
+            destino.chmod(0o755)
+
+    await asyncio.get_running_loop().run_in_executor(None, bajar)
+    return destino
+
+
+async def _arrancar_tunel() -> str:
+    """Levanta el tunel y devuelve la URL publica."""
+    if _tunel_activo():
+        return _TUNEL["url"]
+    if _TUNEL["arrancando"]:
+        raise RuntimeError("el tunel esta arrancando, dame unos segundos")
+    _TUNEL["arrancando"] = True
+    _TUNEL["error"] = ""
+    try:
+        exe = await _bajar_cloudflared()
+        extra = {}
+        if sys.platform == "win32":
+            extra["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        proceso = await asyncio.create_subprocess_exec(
+            str(exe), "tunnel", "--url", f"http://127.0.0.1:{PUERTO}", "--no-autoupdate",
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+            **extra,
+        )
+        patron = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
+        limite = time.time() + 45
+        url = ""
+        while time.time() < limite:
+            try:
+                linea = await asyncio.wait_for(proceso.stderr.readline(), timeout=5)
+            except asyncio.TimeoutError:
+                continue
+            if not linea:
+                break
+            encontrado = patron.search(linea.decode("utf-8", "replace"))
+            if encontrado:
+                url = encontrado.group(0)
+                break
+        if not url:
+            proceso.terminate()
+            raise RuntimeError("no pude leer la URL del tunel (revisá si cloudflared arrancó bien)")
+        _TUNEL.update({"proceso": proceso, "url": url})
+        log.info("Tunel arriba en %s", url)
+        return url
+    except FileNotFoundError as error:
+        _TUNEL["error"] = str(error)
+        raise RuntimeError("no encontre cloudflared") from error
+    except Exception as error:  # noqa: BLE001
+        _TUNEL["error"] = str(error)
+        raise
+    finally:
+        _TUNEL["arrancando"] = False
+
+
+async def _vigilar_accesos() -> None:
+    """Cada minuto cierra lo que ya vencio: nadie queda abierto de mas."""
+    while True:
+        await asyncio.sleep(60)
+        if _clave_vigente():
+            continue
+        if _REMOTO["sitio"] is not None:
+            try:
+                await _REMOTO["sitio"].stop()
+            except Exception as error:  # noqa: BLE001
+                log.warning("No pude cerrar el acceso wifi vencido: %s", error)
+            _REMOTO["sitio"] = None
+            log.info("Acceso por wifi cerrado por vencimiento")
+        if _TUNEL["proceso"] is not None:
+            await _parar_tunel()
+            log.info("Tunel cerrado por vencimiento")
+
+
+async def _parar_tunel() -> None:
+    proceso = _TUNEL["proceso"]
+    if proceso is not None and proceso.returncode is None:
+        proceso.terminate()
+        try:
+            await asyncio.wait_for(proceso.wait(), timeout=8)
+        except asyncio.TimeoutError:
+            proceso.kill()
+    _TUNEL.update({"proceso": None, "url": "", "error": ""})
 
 
 def _abrir(ruta: Path) -> bool:
@@ -186,6 +343,7 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None) -> bool:
                 "ia": ia_modulo.resumen() if ia_modulo is not None else "sin modulo",
                 "mantenimiento": bool(ajustes and ajustes.en_mantenimiento()),
                 "remoto": _remoto_activo(),
+                "tunel": _tunel_activo(),
                 "plugins": len(plugins.estado()) if plugins is not None else 0,
                 "apagados": sorted(ajustes.comandos_apagados()) if ajustes else [],
                 "encendido": int(time.time() - _arranque),
@@ -362,51 +520,52 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None) -> bool:
             {"mensaje": "Abri la carpeta comandos." if listo else "No pude abrir la carpeta."}
         )
 
+    def _respuesta_acceso(activo: bool, url: str, mensaje: str) -> dict:
+        return {
+            "activo": activo,
+            "url": url if activo else "",
+            "clave": _clave_vigente() if activo else "",
+            "minutos": _minutos_que_quedan(),
+            "mensaje": mensaje,
+        }
+
     async def ver_remoto(_peticion):
         return web.json_response(
-            {
-                "activo": _remoto_activo(),
-                "url": f"http://{_ip_local()}:{PUERTO_REMOTO}/",
-                "clave": _REMOTO["clave"] if _remoto_activo() else "",
-                "minutos": max(0, int((_REMOTO["hasta"] - time.time()) / 60)) if _remoto_activo() else 0,
-            }
+            _respuesta_acceso(
+                _remoto_activo(), f"http://{_ip_local()}:{PUERTO_REMOTO}/", ""
+            )
         )
 
     async def cambiar_remoto(peticion):
-        """Prende o apaga el panel para el celular (red wifi, con clave)."""
-        cuerpo = {}
+        """Panel en la red wifi, con clave y por 2 horas."""
         try:
             cuerpo = await peticion.json()
         except Exception:  # noqa: BLE001
             cuerpo = {}
         quiero = bool(cuerpo.get("encendido", not _remoto_activo()))
+        url = f"http://{_ip_local()}:{PUERTO_REMOTO}/"
 
         if not quiero:
             if _REMOTO["sitio"] is not None:
                 try:
                     await _REMOTO["sitio"].stop()
                 except Exception as error:  # noqa: BLE001
-                    log.warning("No pude cerrar el acceso remoto: %s", error)
-            _REMOTO.update({"sitio": None, "clave": "", "hasta": 0.0})
-            log.info("Acceso desde el celular apagado")
-            return web.json_response({"activo": False, "mensaje": "Acceso desde el celular apagado."})
+                    log.warning("No pude cerrar el acceso wifi: %s", error)
+            _REMOTO["sitio"] = None
+            if not _tunel_activo():
+                _ACCESO.update({"clave": "", "hasta": 0.0})
+            log.info("Acceso por wifi apagado")
+            return web.json_response(_respuesta_acceso(False, url, "Acceso por wifi apagado."))
 
         if _remoto_activo():
-            return web.json_response(
-                {
-                    "activo": True,
-                    "url": f"http://{_ip_local()}:{PUERTO_REMOTO}/",
-                    "clave": _REMOTO["clave"],
-                    "minutos": int((_REMOTO["hasta"] - time.time()) / 60),
-                    "mensaje": "Ya estaba prendido.",
-                }
-            )
+            return web.json_response(_respuesta_acceso(True, url, "Ya estaba prendido."))
 
-        clave = secrets.token_hex(3)
         corredor = _APP.get("corredor")
         if corredor is None:
             return web.json_response(
-                {"activo": False, "mensaje": "El panel todavía no terminó de arrancar."}, status=503
+                {"activo": False, "url": "", "clave": "", "minutos": 0,
+                 "mensaje": "El panel todavía no terminó de arrancar."},
+                status=503,
             )
         sitio = web.TCPSite(corredor, "0.0.0.0", PUERTO_REMOTO)
         try:
@@ -414,21 +573,131 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None) -> bool:
         except OSError as error:
             log.warning("No pude abrir el puerto %s: %s", PUERTO_REMOTO, error)
             return web.json_response(
-                {"activo": False, "mensaje": f"No pude abrir el puerto {PUERTO_REMOTO}: {error}"},
+                {"activo": False, "url": "", "clave": "", "minutos": 0,
+                 "mensaje": f"No pude abrir el puerto {PUERTO_REMOTO}: {error}"},
                 status=409,
             )
-        _REMOTO.update(
-            {"sitio": sitio, "clave": clave, "hasta": time.time() + MINUTOS_REMOTO * 60}
+        _REMOTO["sitio"] = sitio
+        clave = _clave_nueva()
+        log.info("Acceso por wifi prendido por %s minutos", MINUTOS_REMOTO)
+        return web.json_response(
+            _respuesta_acceso(True, url, f"Prendido. La clave es {clave}.")
         )
-        log.info("Acceso desde el celular prendido por %s minutos", MINUTOS_REMOTO)
+
+    async def ver_tunel(_peticion):
         return web.json_response(
             {
-                "activo": True,
-                "url": f"http://{_ip_local()}:{PUERTO_REMOTO}/",
-                "clave": clave,
-                "minutos": MINUTOS_REMOTO,
-                "mensaje": f"Prendido. Entrá desde el celular con la clave {clave}.",
+                "activo": _tunel_activo(),
+                "url": _TUNEL["url"] if _tunel_activo() else "",
+                "clave": _clave_vigente() if _tunel_activo() else "",
+                "minutos": _minutos_que_quedan(),
+                "error": _TUNEL["error"],
+                "arrancando": _TUNEL["arrancando"],
             }
+        )
+
+    async def cambiar_tunel(peticion):
+        """Abre el panel a internet con un tunel de Cloudflare."""
+        try:
+            cuerpo = await peticion.json()
+        except Exception:  # noqa: BLE001
+            cuerpo = {}
+        quiero = bool(cuerpo.get("encendido", not _tunel_activo()))
+
+        if not quiero:
+            await _parar_tunel()
+            if not _remoto_activo():
+                _ACCESO.update({"clave": "", "hasta": 0.0})
+            log.info("Tunel apagado")
+            return web.json_response(
+                {"activo": False, "url": "", "clave": "", "minutos": 0,
+                 "error": "", "mensaje": "Túnel apagado."}
+            )
+
+        if _tunel_activo():
+            return web.json_response(
+                {"activo": True, "url": _TUNEL["url"], "clave": _clave_vigente(),
+                 "minutos": _minutos_que_quedan(), "error": "", "mensaje": "Ya estaba prendido."}
+            )
+
+        try:
+            url = await _arrancar_tunel()
+        except Exception as error:  # noqa: BLE001
+            log.warning("No pude abrir el tunel: %s", error)
+            return web.json_response(
+                {"activo": False, "url": "", "clave": "", "minutos": 0, "error": str(error),
+                 "mensaje": f"No pude abrir el túnel: {error}"},
+                status=502,
+            )
+        clave = _clave_vigente() or _clave_nueva()
+        return web.json_response(
+            {"activo": True, "url": url, "clave": clave, "minutos": _minutos_que_quedan(),
+             "error": "",
+             "mensaje": f"Túnel arriba. La clave es {clave}."}
+        )
+
+    async def subir_plugin(peticion):
+        """Recibe un .py por el panel y lo deja en la carpeta comandos/."""
+        if plugins is None:
+            return web.json_response({"mensaje": "Falta plugins.py."}, status=503)
+        if not peticion.content_type.startswith("multipart/"):
+            return web.json_response({"mensaje": "Mandá el archivo como formulario."}, status=400)
+        lector = await peticion.post()
+        campo = lector.get("archivo")
+        if campo is None or not getattr(campo, "file", None):
+            return web.json_response({"mensaje": "No vino ningún archivo."}, status=400)
+        nombre = getattr(campo, "filename", "") or ""
+        try:
+            destino = plugins.instalar(nombre, campo.file.read())
+        except ValueError as error:
+            return web.json_response({"mensaje": str(error)}, status=400)
+        except OSError as error:
+            log.warning("No pude guardar el plugin: %s", error)
+            return web.json_response({"mensaje": f"No pude guardar: {error}"}, status=500)
+        if recargar_plugins is not None:
+            try:
+                await recargar_plugins()
+            except Exception as error:  # noqa: BLE001
+                log.warning("Se guardo el plugin pero no pude recargar: %s", error)
+        return web.json_response(
+            {"mensaje": f"Listo, subí {destino.name}.", "plugins": plugins.estado()}
+        )
+
+    async def borrar_plugin(peticion):
+        if plugins is None:
+            return web.json_response({"mensaje": "Falta plugins.py."}, status=503)
+        try:
+            cuerpo = await peticion.json()
+        except Exception:  # noqa: BLE001
+            cuerpo = {}
+        nombre = str(cuerpo.get("archivo", ""))
+        if not plugins.borrar(nombre):
+            return web.json_response({"mensaje": f"No encontré {nombre}."}, status=404)
+        if recargar_plugins is not None:
+            try:
+                await recargar_plugins()
+            except Exception as error:  # noqa: BLE001
+                log.warning("Borre el plugin pero no pude recargar: %s", error)
+        return web.json_response({"mensaje": f"Borrré {nombre}.", "plugins": plugins.estado()})
+
+    async def alternar_plugin(peticion):
+        if plugins is None:
+            return web.json_response({"mensaje": "Falta plugins.py."}, status=503)
+        try:
+            cuerpo = await peticion.json()
+        except Exception:  # noqa: BLE001
+            cuerpo = {}
+        nombre = str(cuerpo.get("nombre", ""))
+        prendido = plugins.alternar(nombre)
+        if recargar_plugins is not None:
+            try:
+                await recargar_plugins()
+            except Exception as error:  # noqa: BLE001
+                log.warning("Cambie el plugin pero no pude recargar: %s", error)
+        return web.json_response(
+            {"prendido": prendido,
+             "mensaje": f"{nombre}: {'prendido' if prendido else 'apagado'}.",
+             "plugins": plugins.estado()}
         )
 
     async def _ejecutar(orden: str) -> str:
@@ -666,16 +935,17 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None) -> bool:
 
     @web.middleware
     async def candado(peticion, handler):
-        """De afuera solo se entra con la clave y mientras este prendido."""
-        if peticion.remote in ("127.0.0.1", "::1", None):
+        """De la compu pasa todo; de afuera (wifi o tunel) hace falta la clave."""
+        host = (peticion.host or "").split(":")[0].lower()
+        if host in ("127.0.0.1", "localhost", "::1", ""):
             return await handler(peticion)
-        if not _remoto_activo():
+        if not (_remoto_activo() or _tunel_activo()):
             return web.Response(
-                text="El acceso desde el celular esta apagado.", status=403,
+                text="El acceso desde afuera esta apagado.", status=403,
                 content_type="text/plain",
             )
         clave = peticion.query.get("clave") or peticion.cookies.get("pudin_clave") or ""
-        if not secrets.compare_digest(clave, _REMOTO["clave"]):
+        if not secrets.compare_digest(clave, _clave_vigente()):
             if peticion.path.startswith("/api"):
                 return web.json_response({"mensaje": "Clave incorrecta."}, status=401)
             return web.Response(text=PAGINA_CLAVE, content_type="text/html")
@@ -683,11 +953,12 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None) -> bool:
         if peticion.query.get("clave"):
             respuesta.set_cookie(
                 "pudin_clave", clave, httponly=True, samesite="Lax",
-                max_age=int(_REMOTO["hasta"] - time.time()),
+                max_age=max(60, int(_ACCESO["hasta"] - time.time())),
             )
         return respuesta
 
     aplicacion = web.Application(middlewares=[candado])
+    aplicacion["vigia"] = asyncio.create_task(_vigilar_accesos())
     _APP["aplicacion"] = aplicacion
     aplicacion["cliente"] = cliente
     aplicacion.router.add_get("/", pagina)
@@ -707,6 +978,11 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None) -> bool:
     aplicacion.router.add_post("/api/plugins/carpeta", abrir_carpeta_plugins)
     aplicacion.router.add_get("/api/remoto", ver_remoto)
     aplicacion.router.add_post("/api/remoto", cambiar_remoto)
+    aplicacion.router.add_get("/api/tunel", ver_tunel)
+    aplicacion.router.add_post("/api/tunel", cambiar_tunel)
+    aplicacion.router.add_post("/api/plugins/subir", subir_plugin)
+    aplicacion.router.add_post("/api/plugins/borrar", borrar_plugin)
+    aplicacion.router.add_post("/api/plugins/alternar", alternar_plugin)
     aplicacion.router.add_get("/api/servidor", servidor)
     aplicacion.router.add_post("/api/reiniciar", reiniciar)
     aplicacion.router.add_post("/api/actualizar", actualizar)
