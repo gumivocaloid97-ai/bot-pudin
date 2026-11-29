@@ -9,6 +9,7 @@ import random
 import shlex
 import shutil
 import tempfile
+import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -105,7 +106,94 @@ OPCIONES_DESCARGA = {
     "no_warnings": True,
     "noplaylist": True,
     "outtmpl": str(CARPETA / "%(id)s.%(ext)s"),
+    # la precarga baja mientras suena la pista actual: sin freno se lleva puesto
+    # el disco y el audio empieza a cortarse (sobra ancho para 320 kbps)
+    "ratelimit": 3_000_000,
+    "concurrent_fragment_downloads": 1,
+    "retries": 3,
 }
+
+# cuanto audio se lee por adelantado para bancar los tirones de ffmpeg
+SEGUNDOS_COLCHON = 2.0
+
+
+class Colchon(discord.AudioSource):
+    """Lee el audio por adelantado en otro hilo.
+
+    discord.py pide 20 ms de audio cada 20 ms: si ffmpeg tarda un instante en
+    entregar el pedazo siguiente (disco ocupado, antivirus, CPU), el canal se
+    queda sin datos y se escucha el corte. Con 2 segundos guardados esos
+    tirones no llegan a oirse.
+    """
+
+    def __init__(self, fuente: discord.AudioSource, segundos: float = SEGUNDOS_COLCHON) -> None:
+        self._fuente = fuente
+        self._tope = int(48000 * 2 * 2 * segundos)
+        self._pedazos: deque[bytes] = deque()
+        self._guardado = 0
+        self._cond = threading.Condition()
+        self._terminado = False
+        self._arrancado = False
+        self.cortes = 0
+        self._hilo = threading.Thread(target=self._llenar, name="pudin-colchon", daemon=True)
+        self._hilo.start()
+
+    def _llenar(self) -> None:
+        try:
+            while True:
+                with self._cond:
+                    while self._guardado >= self._tope and not self._terminado:
+                        self._cond.wait(0.05)
+                    if self._terminado:
+                        return
+                try:
+                    trozo = self._fuente.read()
+                except Exception as error:  # noqa: BLE001
+                    if self._terminado:
+                        return
+                    raise error
+                if not trozo:
+                    break
+                with self._cond:
+                    self._pedazos.append(trozo)
+                    self._guardado += len(trozo)
+                    self._cond.notify_all()
+        except Exception as error:  # noqa: BLE001
+            log.warning("El colchon de audio se corto: %s", error)
+        finally:
+            with self._cond:
+                self._terminado = True
+                self._cond.notify_all()
+
+    def read(self) -> bytes:
+        with self._cond:
+            if not self._pedazos and not self._terminado and self._arrancado:
+                self.cortes += 1
+            while not self._pedazos and not self._terminado:
+                self._cond.wait(0.05)
+            if not self._pedazos:
+                return b""
+            trozo = self._pedazos.popleft()
+            self._guardado -= len(trozo)
+            self._arrancado = True
+            self._cond.notify_all()
+            return trozo
+
+    def is_opus(self) -> bool:
+        return self._fuente.is_opus()
+
+    def cleanup(self) -> None:
+        with self._cond:
+            self._terminado = True
+            self._pedazos.clear()
+            self._guardado = 0
+            self._cond.notify_all()
+        if self._hilo.is_alive() and threading.current_thread() is not self._hilo:
+            self._hilo.join(timeout=1.0)
+        try:
+            self._fuente.cleanup()
+        except Exception as error:  # noqa: BLE001
+            log.debug("Error al cerrar la fuente de audio: %s", error)
 
 
 @dataclass
@@ -612,6 +700,7 @@ class Reproductor:
         self._salteado = False
         self.vista = Panel(self)
         self.fuente: discord.PCMVolumeTransformer | None = None
+        self.colchon: Colchon | None = None
         self.volumen = 1.0
         self.inicio: float | None = None
         self.pausado_desde: float | None = None
@@ -1137,6 +1226,14 @@ class Reproductor:
     # reproduccion
 
     def _al_terminar(self, error: Exception | None) -> None:
+        colchon = self.colchon
+        if colchon is not None and colchon.cortes:
+            log.warning(
+                "El audio se quedo sin datos %s vez/veces en esa pista "
+                "(si se escucho entrecortado, el problema es el disco o la CPU)",
+                colchon.cortes,
+            )
+        self.colchon = None
         if getattr(self, "_rehacer", False):
             self._rehacer = False
             if self.actual is not None:
@@ -1249,7 +1346,8 @@ class Reproductor:
                     )
 
                 self._cargando = False
-                self.fuente = discord.PCMVolumeTransformer(fuente, volume=self.volumen)
+                self.colchon = Colchon(fuente)
+                self.fuente = discord.PCMVolumeTransformer(self.colchon, volume=self.volumen)
                 self.inicio = time.monotonic() - pista.desde
                 self.pausado_desde = None
                 self.guardar_estado()
