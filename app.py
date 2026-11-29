@@ -124,6 +124,7 @@ class Ventana:
         self.version_arranque = version_en_disco()
         self._reiniciando = False
         self._intentos_reinicio = 0
+        self._versiones_distintas = 0
         self.ordenes: queue.Queue[str] = queue.Queue()
         self.chips: list[tk.Label] = []
         self.encendido = time.time()
@@ -675,10 +676,18 @@ class Ventana:
             return
 
         self.version.configure(text="v" + str(datos.get("version", "—")))
+        # Ojo: el actualizador escribe version.txt antes de bajar los archivos.
+        # Reinicio recien cuando el bot ya volvio a arrancar con la version nueva
+        # (los archivos estan completos) o cuando el cambio se sostiene un rato.
         en_disco = version_en_disco()
         if not self._reiniciando and en_disco and en_disco != self.version_arranque:
-            self.reiniciar_panel()
-            return
+            self._versiones_distintas += 1
+            recien_arrancado = 0 < (datos.get("encendido") or 0) <= 180
+            if recien_arrancado or self._versiones_distintas >= 5:
+                self.reiniciar_panel()
+                return
+        else:
+            self._versiones_distintas = 0
         self.prender(self.boton_arrancar, False)
         self.prender(self.boton_reiniciar, True)
         self.prender(self.boton_actualizar, True)
