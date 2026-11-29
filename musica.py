@@ -248,6 +248,40 @@ def canal_donadores(guild: discord.Guild | None) -> discord.TextChannel | None:
     return None
 
 
+AUDIO = (".mp3", ".m4a", ".webm", ".opus", ".ogg", ".mkv", ".mp4", ".wav", ".flac")
+
+
+def _archivo_bajado(info: dict, ydl) -> Path | None:
+    """Donde quedo el audio de verdad.
+
+    `prepare_filename()` acierta casi siempre, pero cuando yt-dlp tiene que unir
+    video y audio (o cambiar el formato) el archivo final queda con otra
+    extension. Si no se resuelve, la pista se descarga y despues "no hay como
+    reproducirla".
+    """
+    candidatos: list[Path] = []
+    for bajada in info.get("requested_downloads") or []:
+        for clave in ("filepath", "_filename"):
+            if bajada.get(clave):
+                candidatos.append(Path(bajada[clave]))
+    for clave in ("filepath", "_filename"):
+        if info.get(clave):
+            candidatos.append(Path(info[clave]))
+    try:
+        candidatos.append(Path(ydl.prepare_filename(info)))
+    except Exception:  # noqa: BLE001
+        pass
+
+    for candidato in candidatos:
+        if candidato.is_file():
+            return candidato
+    for candidato in candidatos:
+        for otro in sorted(candidato.parent.glob(candidato.stem + ".*")):
+            if otro.is_file() and otro.suffix.lower() in AUDIO:
+                return otro
+    return None
+
+
 def ruta_ffmpeg() -> str | None:
     """Busca FFmpeg en el PATH y, si no esta, en el binario que trae imageio-ffmpeg."""
     if os.environ.get("FFMPEG_PATH"):
@@ -809,7 +843,13 @@ class Reproductor:
                         ganadora = extra
                         if extra:
                             log.info("Descarga OK con la variante %s", extra)
-                        return None, Path(ydl.prepare_filename(info)), {}
+                        archivo = _archivo_bajado(info, ydl)
+                        if archivo is None:
+                            raise RuntimeError(
+                                "la descarga termino pero no encuentro el archivo "
+                                f"de {pista.consulta}"
+                            )
+                        return None, archivo, {}
                 except yt_dlp.utils.DownloadError as error:
                     ultimo = error
                     log.warning(
@@ -1354,7 +1394,11 @@ class Reproductor:
                     continue
 
                 if not pista.url_directa and (not pista.archivo or not pista.archivo.exists()):
-                    log.error("No tengo como reproducir %s, salto a la siguiente.", pista.titulo)
+                    log.error(
+                        "No tengo como reproducir %s (%s), salto a la siguiente.",
+                        pista.titulo,
+                        pista.archivo or "sin archivo",
+                    )
                     continue
 
                 conexion = getattr(self.voz, "_connection", None)
