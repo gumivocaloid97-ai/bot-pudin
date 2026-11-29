@@ -16,6 +16,7 @@ comunidad.py
 tickets.py
 colores.py
 edad.py
+cocinado.py
 radio.py
 supervisor.py
 inicio.py
