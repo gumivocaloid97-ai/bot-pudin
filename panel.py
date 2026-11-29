@@ -8,6 +8,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import secrets
+import socket
 import sys
 import time
 from datetime import datetime
@@ -20,6 +22,11 @@ PAGINA = CARPETA / "panel.html"
 ICONO = CARPETA / "icono.png"
 PUERTO = 8777
 CANAL_GENERAL = 1575699461777260645
+PUERTO_REMOTO = 8778
+MINUTOS_REMOTO = 120
+
+_REMOTO = {"sitio": None, "clave": "", "hasta": 0.0}
+_APP = {"aplicacion": None}
 
 log = logging.getLogger("pudin")
 
@@ -46,6 +53,11 @@ except ModuleNotFoundError:
     metricas = None
 
 try:
+    import plugins
+except ModuleNotFoundError:
+    plugins = None
+
+try:
     import latencia
 except ModuleNotFoundError:
     latencia = None
@@ -63,6 +75,49 @@ def _version() -> str:
         return (CARPETA / "version.txt").read_text(encoding="utf-8").strip()
     except OSError:
         return "?"
+
+
+PAGINA_CLAVE = """<!doctype html><html lang="es"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bot Pudin · clave</title>
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0e1014;color:#e9ecf1;
+font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+form{background:#161a20;border:1px solid #282e38;border-radius:16px;padding:26px;width:min(340px,88vw)}
+h1{font-size:18px;margin:0 0 6px}p{color:#8b93a1;font-size:13px;margin:0 0 16px}
+input{width:100%;box-sizing:border-box;font:inherit;padding:11px 13px;border-radius:11px;
+border:1px solid #282e38;background:#1d222a;color:#e9ecf1;margin-bottom:12px}
+button{width:100%;font:inherit;font-weight:600;padding:11px;border-radius:11px;border:1px solid #3ddc97;
+background:rgba(61,220,151,.15);color:#3ddc97;cursor:pointer}
+</style>
+<form method="get">
+<h1>🍮 Panel de Bot Pudin</h1>
+<p>Poné la clave que muestra el panel en la compu.</p>
+<input name="clave" placeholder="clave" autofocus autocomplete="off">
+<button>Entrar</button>
+</form></html>"""
+
+
+def _ip_local() -> str:
+    """La IP de esta PC en la red wifi, sin depender de estar conectado."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as prueba:
+            prueba.settimeout(0.3)
+            prueba.connect(("8.8.8.8", 80))
+            return prueba.getsockname()[0]
+    except OSError:
+        try:
+            return socket.gethostbyname(socket.gethostname())
+        except OSError:
+            return "127.0.0.1"
+
+
+def _remoto_activo() -> bool:
+    if _REMOTO["sitio"] is None:
+        return False
+    if time.time() > _REMOTO["hasta"]:
+        return False
+    return True
 
 
 def _abrir(ruta: Path) -> bool:
@@ -93,7 +148,7 @@ def _ultimas_lineas(cantidad: int) -> list[str]:
     return texto.splitlines()[-cantidad:]
 
 
-async def iniciar(cliente, arbol=None) -> bool:
+async def iniciar(cliente, arbol=None, recargar_plugins=None) -> bool:
     """Prende el panel. Si el puerto esta ocupado o falta aiohttp, el bot sigue igual."""
     try:
         from aiohttp import web
@@ -130,6 +185,8 @@ async def iniciar(cliente, arbol=None) -> bool:
                 "bucle": round(latencia.ultimo(), 1) if latencia is not None else 0.0,
                 "ia": ia_modulo.resumen() if ia_modulo is not None else "sin modulo",
                 "mantenimiento": bool(ajustes and ajustes.en_mantenimiento()),
+                "remoto": _remoto_activo(),
+                "plugins": len(plugins.estado()) if plugins is not None else 0,
                 "apagados": sorted(ajustes.comandos_apagados()) if ajustes else [],
                 "encendido": int(time.time() - _arranque),
                 "desde": datetime.fromtimestamp(_arranque).strftime("%d/%m %H:%M"),
@@ -273,6 +330,107 @@ async def iniciar(cliente, arbol=None) -> bool:
             }
         )
 
+    async def estado_plugins(_peticion):
+        if plugins is None:
+            return web.json_response({"plugins": [], "carpeta": ""})
+        return web.json_response(
+            {"plugins": plugins.estado(), "carpeta": str(plugins.CARPETA_PLUGINS)}
+        )
+
+    async def recargar_los_plugins(_peticion):
+        if recargar_plugins is None:
+            return web.json_response(
+                {"mensaje": "Este bot no tiene recarga de plugins.", "plugins": []}, status=503
+            )
+        try:
+            resultados = await recargar_plugins()
+        except Exception as error:  # noqa: BLE001
+            log.exception("Fallo la recarga de plugins: %s", error)
+            return web.json_response({"mensaje": f"Fallo: {error}", "plugins": []}, status=500)
+        bien = sum(1 for uno in resultados if uno["estado"] == "ok")
+        mal = len(resultados) - bien
+        mensaje = f"Recargue {len(resultados)} plugin(s): {bien} bien"
+        mensaje += f", {mal} con error." if mal else "."
+        return web.json_response({"mensaje": mensaje, "plugins": resultados})
+
+    async def abrir_carpeta_plugins(_peticion):
+        if plugins is None:
+            return web.json_response({"mensaje": "Falta plugins.py."}, status=503)
+        plugins.CARPETA_PLUGINS.mkdir(exist_ok=True)
+        listo = _abrir(plugins.CARPETA_PLUGINS)
+        return web.json_response(
+            {"mensaje": "Abri la carpeta comandos." if listo else "No pude abrir la carpeta."}
+        )
+
+    async def ver_remoto(_peticion):
+        return web.json_response(
+            {
+                "activo": _remoto_activo(),
+                "url": f"http://{_ip_local()}:{PUERTO_REMOTO}/",
+                "clave": _REMOTO["clave"] if _remoto_activo() else "",
+                "minutos": max(0, int((_REMOTO["hasta"] - time.time()) / 60)) if _remoto_activo() else 0,
+            }
+        )
+
+    async def cambiar_remoto(peticion):
+        """Prende o apaga el panel para el celular (red wifi, con clave)."""
+        cuerpo = {}
+        try:
+            cuerpo = await peticion.json()
+        except Exception:  # noqa: BLE001
+            cuerpo = {}
+        quiero = bool(cuerpo.get("encendido", not _remoto_activo()))
+
+        if not quiero:
+            if _REMOTO["sitio"] is not None:
+                try:
+                    await _REMOTO["sitio"].stop()
+                except Exception as error:  # noqa: BLE001
+                    log.warning("No pude cerrar el acceso remoto: %s", error)
+            _REMOTO.update({"sitio": None, "clave": "", "hasta": 0.0})
+            log.info("Acceso desde el celular apagado")
+            return web.json_response({"activo": False, "mensaje": "Acceso desde el celular apagado."})
+
+        if _remoto_activo():
+            return web.json_response(
+                {
+                    "activo": True,
+                    "url": f"http://{_ip_local()}:{PUERTO_REMOTO}/",
+                    "clave": _REMOTO["clave"],
+                    "minutos": int((_REMOTO["hasta"] - time.time()) / 60),
+                    "mensaje": "Ya estaba prendido.",
+                }
+            )
+
+        clave = secrets.token_hex(3)
+        corredor = _APP.get("corredor")
+        if corredor is None:
+            return web.json_response(
+                {"activo": False, "mensaje": "El panel todavía no terminó de arrancar."}, status=503
+            )
+        sitio = web.TCPSite(corredor, "0.0.0.0", PUERTO_REMOTO)
+        try:
+            await sitio.start()
+        except OSError as error:
+            log.warning("No pude abrir el puerto %s: %s", PUERTO_REMOTO, error)
+            return web.json_response(
+                {"activo": False, "mensaje": f"No pude abrir el puerto {PUERTO_REMOTO}: {error}"},
+                status=409,
+            )
+        _REMOTO.update(
+            {"sitio": sitio, "clave": clave, "hasta": time.time() + MINUTOS_REMOTO * 60}
+        )
+        log.info("Acceso desde el celular prendido por %s minutos", MINUTOS_REMOTO)
+        return web.json_response(
+            {
+                "activo": True,
+                "url": f"http://{_ip_local()}:{PUERTO_REMOTO}/",
+                "clave": clave,
+                "minutos": MINUTOS_REMOTO,
+                "mensaje": f"Prendido. Entrá desde el celular con la clave {clave}.",
+            }
+        )
+
     async def _ejecutar(orden: str) -> str:
         """Ordenes permitidas desde la consola del panel. Nada de eval."""
         partes = orden.split(maxsplit=1)
@@ -282,7 +440,19 @@ async def iniciar(cliente, arbol=None) -> bool:
         if verbo in ("ayuda", "help", "?"):
             return (
                 "ordenes: estado · say <texto> · anuncio <texto> · decir <canal_id> <texto> · "
-                "mantenimiento on|off · recargar · comandos · reiniciar"
+                "mantenimiento on|off · recargar · comandos · plugins · reiniciar"
+            )
+        if verbo == "plugins":
+            if plugins is None:
+                return "este bot no tiene plugins"
+            lista = plugins.estado()
+            if not lista:
+                return "no hay plugins en la carpeta comandos/"
+            return "\n".join(
+                f"{p['archivo']}: {p['estado']}"
+                + (f" ({', '.join(p['comandos'])})" if p["comandos"] else "")
+                + (f" — {p['error']}" if p["error"] else "")
+                for p in lista
             )
         if verbo == "estado":
             filas = [f"bot: {cliente.user}", f"conectado: {cliente.is_ready()}"]
@@ -494,7 +664,31 @@ async def iniciar(cliente, arbol=None) -> bool:
             {"mensaje": "Apagando. Queda apagado hasta que aprietes Arrancar el bot."}
         )
 
-    aplicacion = web.Application()
+    @web.middleware
+    async def candado(peticion, handler):
+        """De afuera solo se entra con la clave y mientras este prendido."""
+        if peticion.remote in ("127.0.0.1", "::1", None):
+            return await handler(peticion)
+        if not _remoto_activo():
+            return web.Response(
+                text="El acceso desde el celular esta apagado.", status=403,
+                content_type="text/plain",
+            )
+        clave = peticion.query.get("clave") or peticion.cookies.get("pudin_clave") or ""
+        if not secrets.compare_digest(clave, _REMOTO["clave"]):
+            if peticion.path.startswith("/api"):
+                return web.json_response({"mensaje": "Clave incorrecta."}, status=401)
+            return web.Response(text=PAGINA_CLAVE, content_type="text/html")
+        respuesta = await handler(peticion)
+        if peticion.query.get("clave"):
+            respuesta.set_cookie(
+                "pudin_clave", clave, httponly=True, samesite="Lax",
+                max_age=int(_REMOTO["hasta"] - time.time()),
+            )
+        return respuesta
+
+    aplicacion = web.Application(middlewares=[candado])
+    _APP["aplicacion"] = aplicacion
     aplicacion["cliente"] = cliente
     aplicacion.router.add_get("/", pagina)
     aplicacion.router.add_get("/icono.png", icono)
@@ -508,6 +702,11 @@ async def iniciar(cliente, arbol=None) -> bool:
     aplicacion.router.add_post("/api/recargar", recargar)
     aplicacion.router.add_post("/api/comandos", alternar_comando)
     aplicacion.router.add_post("/api/consola", consola)
+    aplicacion.router.add_get("/api/plugins", estado_plugins)
+    aplicacion.router.add_post("/api/plugins", recargar_los_plugins)
+    aplicacion.router.add_post("/api/plugins/carpeta", abrir_carpeta_plugins)
+    aplicacion.router.add_get("/api/remoto", ver_remoto)
+    aplicacion.router.add_post("/api/remoto", cambiar_remoto)
     aplicacion.router.add_get("/api/servidor", servidor)
     aplicacion.router.add_post("/api/reiniciar", reiniciar)
     aplicacion.router.add_post("/api/actualizar", actualizar)
@@ -516,6 +715,7 @@ async def iniciar(cliente, arbol=None) -> bool:
     aplicacion.router.add_post("/api/registro", ver_registro)
 
     servidor = web.AppRunner(aplicacion, access_log=None)
+    _APP["corredor"] = servidor
     await servidor.setup()
     try:
         await web.TCPSite(servidor, "127.0.0.1", PUERTO).start()
