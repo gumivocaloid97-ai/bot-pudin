@@ -38,6 +38,8 @@ ver_logs.py
 viejos/Registro en vivo.bat
 viejos/Empaquetar registros.bat
 empaquetar_registros.py
+filtro.txt
+moderacion.py
 Como activar la IA.txt
 BotPudin.exe
 archivos.txt
