@@ -141,6 +141,11 @@ except ModuleNotFoundError:
     seguridad = None
 
 try:
+    import permisos
+except ModuleNotFoundError:
+    permisos = None
+
+try:
     import colores
 except ModuleNotFoundError:
     colores = None
@@ -281,11 +286,16 @@ async def _puerta(interaction: discord.Interaction) -> bool:
         )
         return False
     if ajustes.en_mantenimiento():
-        permisos = getattr(interaction.user, "guild_permissions", None)
-        if not (permisos and permisos.administrator):
+        perms = getattr(interaction.user, "guild_permissions", None)
+        if not (perms and perms.administrator):
             await interaction.response.send_message(
                 "El bot esta en mantenimiento. En un rato vuelve. 🛠️", ephemeral=True
             )
+            return False
+    if permisos is not None:
+        permitido, motivo = permisos.puede(interaction.user, nombre)
+        if not permitido:
+            await interaction.response.send_message(motivo, ephemeral=True)
             return False
     return True
 
@@ -1764,7 +1774,7 @@ def embeds_guia() -> list[discord.Embed]:
     donaciones = discord.Embed(
         title="💎 Donaciones",
         description=(
-            "`/colores` — Color de nombre (a los 60 días seguidos)\n"
+            "`/colores` 🔒 — Publica el menú de colores\n"
             "`/donadores` — Donadores, vencimientos y los que mejoran el servidor\n"
             "`/ranking` — Tabla de los que más donaron\n"
             "`/donador` 🔒 — Da el rol Donador\n"
@@ -1913,6 +1923,7 @@ async def comando_edad_panel(interaction: discord.Interaction) -> None:
 
 
 @tree.command(name="edad", description="Marca a alguien como mayor o menor de 18")
+@app_commands.default_permissions(moderate_members=True)
 @app_commands.describe(miembro="A quien", grupo="Que grupo le corresponde")
 @app_commands.choices(
     grupo=[
@@ -2061,7 +2072,6 @@ async def comando_radio_tema(
 
 
 @tree.command(name="comandos", description="Muestra la guia de comandos del servidor")
-@app_commands.default_permissions(administrator=True)
 async def comando_comandos(interaction: discord.Interaction) -> None:
     await interaction.response.send_message(embeds=embeds_guia())
 
@@ -2818,24 +2828,43 @@ async def comando_usuario(interaction: discord.Interaction, usuario: discord.Mem
     await interaction.response.send_message(embed=embed)
 
 
+def _con_marcas(lista: str) -> str:
+    """Le pone el candado o el escudo a cada /comando de la lista."""
+    if permisos is None:
+        return lista
+    partes = []
+    for trozo in lista.split(" · "):
+        nombre = trozo.strip().lstrip("/").split(" ")[0]
+        marca = permisos.marca(nombre) if nombre else ""
+        partes.append(f"{marca} {trozo}".strip() if marca else trozo)
+    return " · ".join(partes)
+
+
 @tree.command(name="ayuda", description="Lista todo lo que sabe hacer el bot")
 async def comando_ayuda(interaction: discord.Interaction) -> None:
     grupos = {
         "Niveles": "/nivel · /top",
         "Musica": "/play · /controles · /cola · /pausa · /saltar · /parar · /salir · /panel",
-        "Moderacion": "/borrar · /expulsar · /banear · /silenciar",
+        "Moderacion": "/borrar · /expulsar · /banear · /silenciar · /warn · /warns",
         "Sorteos": "/sorteo",
         "Comunidad": "/encuesta · /recordar · /cumple · /contador",
-        "Guia completa": "mira el canal #comandos",
+        "Guia completa": "/comandos",
         "Edad": "elegí +18 o -18 en el canal de edad",
         "Radio": "/radio-fija para el dia y la hora",
         "Grooming": "/ban-grooming @alguien (staff) - banea al instante",
         "Donadores": "/donador · /donadores · /ranking · /colores · /ticket-panel · /quitar-donador",
         "Utilidad": "/ping · /servidor · /usuario · /ayuda · /version · /actualizar · /diagnostico",
     }
-    embed = discord.Embed(title="Bot Pudin v.2", description="Todo lo que puedo hacer", color=0xF1C40F)
+    embed = discord.Embed(
+        title="Bot Pudin v.2",
+        description=(
+            "Todo lo que puedo hacer.\n"
+            "🔒 solo Dios Pudin · 🛡️ moderacion · sin marca, todos"
+        ),
+        color=0xF1C40F,
+    )
     for nombre, lista in grupos.items():
-        embed.add_field(name=nombre, value=lista, inline=False)
+        embed.add_field(name=nombre, value=_con_marcas(lista), inline=False)
     await interaction.response.send_message(embed=embed)
 
 
