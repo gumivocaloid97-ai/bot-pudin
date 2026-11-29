@@ -89,7 +89,7 @@ def embeds(
 
     if salida:
         salida[0].description = f"{titulo}\n\n{salida[0].description}"[:4000]
-        salida[-1].set_footer(text=f"{pie} · v{version}" if version else pie)
+        salida[-1].set_footer(text=f"{pie} · {version}" if version else pie)
     return salida[:10]
 
 
