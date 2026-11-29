@@ -286,6 +286,7 @@
       </div>
       <span class="chip" id="chip-uptime">—</span>
       <span class="chip" id="chip-ping">—</span>
+      <span class="chip" id="chip-musica" hidden></span>
     </header>
 
     <!-- ================= GENERAL ================= -->
@@ -532,6 +533,18 @@ function pintarEstado(d) {
   $("k-desde").textContent = d.desde ? `desde ${d.desde}` : "";
   $("chip-uptime").textContent = `en línea ${duracion(d.encendido)}`;
   $("chip-ping").textContent = `${Math.round(d.ping || 0)} ms · bucle ${(d.bucle || 0).toFixed(1)} s`;
+
+  const musica = d.musica || {};
+  const chipMusica = $("chip-musica");
+  if (musica.titulo) {
+    const cortes = musica.cortes ? ` · ${musica.cortes} corte(s)` : "";
+    chipMusica.textContent =
+      `${musica.sonando ? "Sonando" : "En pausa"}: ${String(musica.titulo).slice(0, 38)}${cortes}`;
+    chipMusica.hidden = false;
+    chipMusica.style.color = musica.cortes ? "var(--rojo)" : "";
+  } else {
+    chipMusica.hidden = true;
+  }
   $("s-uptime").textContent = duracion(d.encendido);
   $("s-desde").textContent = d.desde ? `desde ${d.desde}` : "";
   $("s-ping").textContent = `${Math.round(d.ping || 0)} ms`;
