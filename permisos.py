@@ -13,6 +13,9 @@ Tres niveles, de mayor a menor:
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 DIOS, MOD, DONADOR, BASICO = 4, 3, 2, 1
 
 NOMBRES_DIOS = {"dios pudin", "dios", "dios pudin v2", "owner", "dueño"}
@@ -150,3 +153,75 @@ def tabla() -> str:
         lineas.append(f"\n{titulo} ({len(nombres)}):")
         lineas.append("  " + " · ".join(nombres))
     return "\n".join(lineas)
+
+
+# --- lo que se cambia desde el panel de la PC ------------------------------
+
+ARCHIVO = Path(__file__).with_name("permisos.json")
+POR_DEFECTO = dict(NIVELES)
+
+# Orden en el que se muestran las columnas de la tabla.
+NIVELES_UI = (
+    (BASICO, "Miembro común", "👥"),
+    (DONADOR, "Donador", "💎"),
+    (MOD, "Mod", "🛡️"),
+    (DIOS, "Admin", "🔒"),
+)
+
+
+def cargar() -> None:
+    """Pisa los niveles con lo que se haya cambiado desde el panel."""
+    try:
+        datos = json.loads(ARCHIVO.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if not isinstance(datos, dict):
+        return
+    for nombre, nivel in datos.items():
+        if nombre in NIVELES and isinstance(nivel, int) and nivel in (DIOS, MOD, DONADOR, BASICO):
+            NIVELES[nombre] = nivel
+
+
+def guardar() -> None:
+    """Guarda solo lo que quedo distinto del original, asi las versiones nuevas
+    pueden seguir cambiando los valores por defecto."""
+    cambios = {nombre: nivel for nombre, nivel in NIVELES.items() if POR_DEFECTO.get(nombre) != nivel}
+    try:
+        if cambios:
+            ARCHIVO.write_text(json.dumps(cambios, ensure_ascii=False, indent=1), encoding="utf-8")
+        elif ARCHIVO.exists():
+            ARCHIVO.unlink()
+    except OSError:
+        pass
+
+
+def cambiar(nombre: str, nivel: int) -> bool:
+    """True si el cambio se hizo. Se aplica al toque, sin reiniciar."""
+    if nombre not in NIVELES or nivel not in (DIOS, MOD, DONADOR, BASICO):
+        return False
+    NIVELES[nombre] = nivel
+    guardar()
+    return True
+
+
+def listado() -> list[dict]:
+    """Los comandos con su nivel, para la tabla del panel."""
+    return [
+        {
+            "nombre": nombre,
+            "nivel": nivel,
+            "etiqueta": ETIQUETAS.get(nivel, ""),
+            "marca": MARCAS.get(nivel, ""),
+        }
+        for nombre, nivel in sorted(NIVELES.items())
+    ]
+
+
+def reiniciar() -> None:
+    """Vuelve todo a como viene en el codigo."""
+    NIVELES.clear()
+    NIVELES.update(POR_DEFECTO)
+    guardar()
+
+
+cargar()
