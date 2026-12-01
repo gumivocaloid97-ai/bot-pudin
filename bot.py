@@ -2586,7 +2586,14 @@ async def comando_encuesta(
         )
         return
     lista = lista[:5]
-    ident = comunidad.crear_encuesta(pregunta, lista, interaction.user.display_name)
+    ident = comunidad.crear_encuesta(
+        pregunta, lista, interaction.user.display_name, interaction.user.id
+    )
+    if ident is None:
+        await interaction.response.send_message(
+            "Ya tenés varias encuestas abiertas. Esperá a que se cierren.", ephemeral=True
+        )
+        return
     embed = comunidad.embed_encuesta(ident)
     await interaction.response.send_message(
         embed=embed, view=comunidad.VistaEncuesta(ident)
@@ -2605,6 +2612,14 @@ async def comando_recordar(
     if not segundos or segundos < 10:
         await interaction.response.send_message(
             "Usa algo como `10m`, `2h` o `1d`.", ephemeral=True
+        )
+        return
+    if comunidad.cuantos_recordatorios(
+        interaction.user.id
+    ) >= comunidad.MAX_RECORDATORIOS_POR_PERSONA:
+        await interaction.response.send_message(
+            "Ya tenés muchos recordatorios esperando. Esperá a que se cumpla alguno.",
+            ephemeral=True,
         )
         return
     cuando = time.time() + segundos
