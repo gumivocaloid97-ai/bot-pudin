@@ -1026,11 +1026,20 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
             )
         return web.json_response({"servidores": salida})
 
+    def nombres_de_comandos() -> list[str]:
+        """Los comandos que el bot tiene registrados ahora mismo."""
+        if arbol is None:
+            return []
+        try:
+            return [comando.name for comando in arbol.get_commands()]
+        except Exception:  # noqa: BLE001
+            return []
+
     async def ver_permisos(_peticion):
         if permisos is None:
             return web.json_response({"mensaje": "Falta permisos.py."}, status=500)
         return web.json_response({
-            "comandos": permisos.listado(),
+            "comandos": permisos.listado(nombres_de_comandos()),
             "niveles": [
                 {"valor": valor, "nombre": nombre, "marca": marca}
                 for valor, nombre, marca in permisos.NIVELES_UI
@@ -1044,13 +1053,16 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
             datos = await peticion.json()
         except Exception:  # noqa: BLE001
             return web.json_response({"mensaje": "No entendí el pedido."}, status=400)
-        nombre = str(datos.get("comando", "")).strip()
+        nombre = str(datos.get("comando", "")).strip().lstrip("/").lower()
         try:
             nivel = int(datos.get("nivel"))
         except (TypeError, ValueError):
             return web.json_response({"mensaje": "Nivel inválido."}, status=400)
-        if not permisos.cambiar(nombre, nivel):
+        conocidos = set(nombres_de_comandos()) or set(permisos.NIVELES)
+        if nombre not in conocidos:
             return web.json_response({"mensaje": "Ese comando no existe."}, status=400)
+        if not permisos.cambiar(nombre, nivel):
+            return web.json_response({"mensaje": "Nivel inválido."}, status=400)
         quien = permisos.ETIQUETAS.get(nivel) or "todos"
         log.info("Permiso de /%s ahora es %s (desde el panel)", nombre, quien)
         return web.json_response({"mensaje": f"/{nombre}: ahora lo puede usar {quien}."})
