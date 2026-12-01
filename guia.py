@@ -110,8 +110,9 @@ def embeds_staff(arbol, version: str = "") -> list[discord.Embed]:
     """Lo que ve el equipo en #staff: moderacion y Dios Pudin."""
     return embeds(
         arbol,
-        {permisos.MOD, permisos.DIOS},
-        "**Estos son para el equipo.**\n🛡️ moderación · 🔒 solo Dios Pudin",
+        {permisos.MOD, permisos.DONADOR, permisos.DIOS},
+        "**Estos son para el equipo y los donadores.**\n"
+        "💎 donadores · 🛡️ moderación · 🔒 solo Dios Pudin",
         "Bot Pudin · si falta algo, avisale a Dios Pudin",
         None,
         version,
