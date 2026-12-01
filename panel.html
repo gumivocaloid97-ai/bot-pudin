@@ -180,6 +180,13 @@
   .nivel.no{opacity:.3}
   .nivel.activo{background:rgba(61,220,151,.15);border-color:var(--verde);color:var(--verde);
     box-shadow:var(--anillo)}
+  #form-comando input,#form-comando textarea,#form-comando select{background:var(--panel2);
+    border:1px solid var(--borde);border-radius:10px;color:var(--texto);font-family:inherit;
+    font-size:13px;padding:8px 10px;outline:none;width:100%}
+  #form-comando input:focus,#form-comando textarea:focus,#form-comando select:focus{
+    border-color:var(--verde)}
+  #form-comando textarea{resize:vertical;min-height:72px}
+  #form-comando select{width:auto;cursor:pointer}
   .chip-nuevo{font-size:9px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
     color:var(--caramelo);border:1px solid rgba(246,196,138,.4);border-radius:999px;
     padding:1px 6px;margin-left:8px;vertical-align:middle}
@@ -453,8 +460,21 @@
           marcada es el mínimo: los de la derecha también pueden. Se aplica al
           instante; el menú de Discord se acomoda cuando el bot reinicia.
         </p>
+        <div id="form-comando" hidden style="display:grid;gap:8px;margin-bottom:14px">
+          <input id="nc-nombre" placeholder="Nombre del comando: saludo, mi-comando (sin la barra)" autocomplete="off">
+          <input id="nc-desc" placeholder="Descripción: lo que se lee en Discord" autocomplete="off">
+          <textarea id="nc-resp" rows="3" placeholder="Qué contesta el bot"></textarea>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <select id="nc-nivel" aria-label="Quién lo puede usar"></select>
+            <button class="bien" onclick="crearComando()">
+              <svg class="ico"><use href="#i-upload"/></svg> Crear comando</button>
+            <button onclick="document.getElementById('form-comando').hidden = true">Cancelar</button>
+          </div>
+        </div>
         <div class="barra-filtros">
           <input id="buscar-permiso" placeholder="Buscar comando…" autocomplete="off">
+          <button onclick="abrirFormComando()">
+            <svg class="ico"><use href="#i-upload"/></svg> Agregar comando</button>
           <button onclick="cargarPermisos()">
             <svg class="ico"><use href="#i-refresh"/></svg> Actualizar</button>
           <button onclick="reiniciarPermisos()">Volver a los del código</button>
@@ -876,6 +896,42 @@ async function reiniciarPermisos() {
 }
 
 $("buscar-permiso").addEventListener("input", pintarPermisos);
+
+function abrirFormComando() {
+  const caja = $("form-comando");
+  caja.hidden = false;
+  const sel = $("nc-nivel");
+  if (!sel.options.length) {
+    sel.innerHTML = NIVELES_PERMISO
+      .map((n) => `<option value="${n.valor}">${escapar(n.nombre)}</option>`)
+      .join("");
+  }
+  $("nc-nombre").focus();
+}
+
+async function crearComando() {
+  const cuerpo = {
+    nombre: $("nc-nombre").value.trim(),
+    descripcion: $("nc-desc").value.trim(),
+    respuesta: $("nc-resp").value.trim(),
+    nivel: Number($("nc-nivel").value),
+  };
+  if (!cuerpo.nombre || !cuerpo.descripcion || !cuerpo.respuesta) {
+    avisar("Faltan datos: nombre, descripción y qué contesta.", true);
+    return;
+  }
+  try {
+    const d = await api("/api/comandos/nuevo", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(cuerpo),
+    });
+    avisar(d.mensaje || "Listo.");
+    $("form-comando").hidden = true;
+    ["nc-nombre", "nc-desc", "nc-resp"].forEach((id) => ($(id).value = ""));
+    cargarPermisos();
+  } catch (error) { avisar(error.message, true); }
+}
 
 /* ---------------- plugins ---------------- */
 async function cargarPlugins() {
