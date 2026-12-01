@@ -19,6 +19,11 @@ from datetime import datetime
 from pathlib import Path
 import discord
 
+try:
+    import permisos
+except ImportError:
+    permisos = None
+
 CARPETA = Path(__file__).resolve().parent
 REGISTRO = CARPETA / "bot.log"
 PAGINA = CARPETA / "panel.html"
@@ -1021,6 +1026,42 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
             )
         return web.json_response({"servidores": salida})
 
+    async def ver_permisos(_peticion):
+        if permisos is None:
+            return web.json_response({"mensaje": "Falta permisos.py."}, status=500)
+        return web.json_response({
+            "comandos": permisos.listado(),
+            "niveles": [
+                {"valor": valor, "nombre": nombre, "marca": marca}
+                for valor, nombre, marca in permisos.NIVELES_UI
+            ],
+        })
+
+    async def cambiar_permiso(peticion):
+        if permisos is None:
+            return web.json_response({"mensaje": "Falta permisos.py."}, status=500)
+        try:
+            datos = await peticion.json()
+        except Exception:  # noqa: BLE001
+            return web.json_response({"mensaje": "No entendí el pedido."}, status=400)
+        nombre = str(datos.get("comando", "")).strip()
+        try:
+            nivel = int(datos.get("nivel"))
+        except (TypeError, ValueError):
+            return web.json_response({"mensaje": "Nivel inválido."}, status=400)
+        if not permisos.cambiar(nombre, nivel):
+            return web.json_response({"mensaje": "Ese comando no existe."}, status=400)
+        quien = permisos.ETIQUETAS.get(nivel) or "todos"
+        log.info("Permiso de /%s ahora es %s (desde el panel)", nombre, quien)
+        return web.json_response({"mensaje": f"/{nombre}: ahora lo puede usar {quien}."})
+
+    async def reiniciar_permisos(_peticion):
+        if permisos is None:
+            return web.json_response({"mensaje": "Falta permisos.py."}, status=500)
+        permisos.reiniciar()
+        log.info("Permisos de comandos: vueltos a los del codigo")
+        return web.json_response({"mensaje": "Listo, todos los permisos volvieron a como vienen."})
+
     async def carpeta(_peticion):
         listo = _abrir(CARPETA)
         return web.json_response(
@@ -1176,6 +1217,9 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
     aplicacion.router.add_get("/api/metricas", metricas_ahora)
     aplicacion.router.add_get("/api/invitacion", invitacion)
     aplicacion.router.add_get("/api/comandos", lista_comandos)
+    aplicacion.router.add_get("/api/permisos", ver_permisos)
+    aplicacion.router.add_post("/api/permisos", cambiar_permiso)
+    aplicacion.router.add_post("/api/permisos/reiniciar", reiniciar_permisos)
     aplicacion.router.add_post("/api/mantenimiento", mantenimiento)
     aplicacion.router.add_post("/api/recargar", recargar)
     aplicacion.router.add_post("/api/comandos", alternar_comando)
