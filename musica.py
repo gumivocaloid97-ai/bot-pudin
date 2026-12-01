@@ -12,6 +12,7 @@ import shutil
 import tempfile
 import threading
 import time
+import urllib.parse
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -538,6 +539,30 @@ def probar_cookies() -> str:
         return f"FALLO: {str(error)[:300]}"
 
 
+DOMINIOS_MUSICA = (
+    "youtube.com", "youtu.be", "soundcloud.com", "spotify.com", "vimeo.com",
+    "dailymotion.com", "twitch.tv", "bandcamp.com", "tiktok.com", "instagram.com",
+)
+
+
+def url_permitida(consulta: str) -> bool:
+    """Solo links de sitios de musica.
+
+    Sin esto, cualquiera podia pedir /play con una URL de la red local (o del
+    propio panel en 127.0.0.1) y el bot la iba a buscar.
+    """
+    try:
+        partes = urllib.parse.urlsplit(consulta.strip())
+    except ValueError:
+        return False
+    if partes.scheme not in ("http", "https"):
+        return False
+    host = (partes.hostname or "").lower()
+    if not host:
+        return False
+    return any(host == cada or host.endswith("." + cada) for cada in DOMINIOS_MUSICA)
+
+
 def es_lista(consulta: str) -> bool:
     return "list=" in consulta or "/playlist" in consulta
 
@@ -765,7 +790,7 @@ class Reproductor:
             opciones = dict(OPCIONES_BUSQUEDA)
             opciones.update(extra)
             with yt_dlp.YoutubeDL(opciones) as ydl:
-                objetivo = consulta if consulta.startswith("http") else f"ytsearch1:{consulta}"
+                objetivo = consulta if url_permitida(consulta) else f"ytsearch1:{consulta}"
                 info = ydl.extract_info(objetivo, download=False)
 
                 if es_lista(consulta) and info.get("entries"):
