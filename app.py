@@ -276,6 +276,7 @@ class Ventana:
         self.boton_recargar = self.boton(gestos, "Recargar comandos", self.recargar_comandos)
         self.boton_invitacion = self.boton(gestos, "Copiar invitación", self.copiar_invitacion)
         self.boton_movil = self.boton(gestos, "Panel en el móvil", self.alternar_movil)
+        self.boton_permisos = self.boton(gestos, "Permisos", self.abrir_permisos)
 
         caja_opciones = tk.Frame(envuelto, bg=PANEL, highlightbackground=BORDE, highlightthickness=1)
         caja_opciones.pack(fill="x", pady=(0, 14))
@@ -329,6 +330,185 @@ class Ventana:
         )
         boton.pack(side="left", padx=(0, 8))
         return boton
+
+    # ---------- permisos ----------
+
+    def abrir_permisos(self) -> None:
+        """Tabla para decidir quien puede usar cada comando.
+
+        Los cambios van al panel (que vive en el proceso del bot), asi se
+        aplican al instante y no hay que reiniciar nada.
+        """
+        abierta = getattr(self, "_ventana_permisos", None)
+        if abierta is not None:
+            try:
+                if abierta.winfo_exists():
+                    abierta.lift()
+                    abierta.focus_force()
+                    return
+            except tk.TclError:
+                pass
+        try:
+            datos = pedir("/api/permisos", espera=4.0)
+        except urllib.error.HTTPError as error:
+            messagebox.showwarning("Permisos", _mensaje_de_error(error) or "El panel no me dejó leer los permisos.")
+            return
+        except (urllib.error.URLError, OSError):
+            messagebox.showwarning(
+                "Permisos",
+                "El panel no contesta. Fijate que el bot esté andando y volvé a probar.",
+            )
+            return
+
+        self._niveles_permiso = {c["nombre"]: c["nivel"] for c in datos.get("comandos", [])}
+        self._botones_permiso: dict[str, list[tuple[int, tk.Button]]] = {}
+        self._filas_permiso: list[tuple[str, tk.Frame]] = []
+        niveles = datos.get("niveles", [])
+
+        ventana = tk.Toplevel(self.raiz)
+        self._ventana_permisos = ventana
+        ventana.title("Permisos de comandos · Bot Pudin")
+        ventana.geometry("820x720")
+        ventana.minsize(680, 480)
+        ventana.configure(bg=FONDO)
+        ventana.transient(self.raiz)
+
+        tk.Label(
+            ventana, text="Quién puede usar cada comando", font=(FUENTE, 14, "bold"),
+            bg=FONDO, fg=TEXTO, anchor="w",
+        ).pack(fill="x", padx=18, pady=(16, 2))
+        tk.Label(
+            ventana,
+            text="Tocá una columna y el comando pasa a ese nivel. El marcado en verde es el "
+                 "mínimo: los de su derecha también pueden. Se aplica al toque.",
+            font=(FUENTE, 9), bg=FONDO, fg=TENUE, anchor="w", justify="left", wraplength=760,
+        ).pack(fill="x", padx=18, pady=(0, 12))
+
+        barra = tk.Frame(ventana, bg=FONDO)
+        barra.pack(fill="x", padx=18, pady=(0, 10))
+        buscar = tk.StringVar()
+        entrada = tk.Entry(
+            barra, textvariable=buscar, font=(FUENTE, 10), bg=PANEL2, fg=TEXTO,
+            insertbackground=TEXTO, bd=0, highlightthickness=1,
+            highlightbackground=BORDE, highlightcolor=VERDE,
+        )
+        entrada.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
+        tk.Button(
+            barra, text="Volver a los del código", command=self._reiniciar_permisos,
+            font=(FUENTE, 9, "bold"), bg=PANEL2, fg=TEXTO, activebackground="#262b34",
+            activeforeground=TEXTO, bd=0, highlightthickness=0, padx=12, pady=6, cursor="hand2",
+        ).pack(side="left")
+
+        marco = tk.Frame(ventana, bg=PANEL, highlightbackground=BORDE, highlightthickness=1)
+        marco.pack(fill="both", expand=True, padx=18, pady=(0, 16))
+        lienzo = tk.Canvas(marco, bg=PANEL, highlightthickness=0)
+        barra_scroll = tk.Scrollbar(marco, orient="vertical", command=lienzo.yview)
+        lienzo.configure(yscrollcommand=barra_scroll.set)
+        barra_scroll.pack(side="right", fill="y")
+        lienzo.pack(side="left", fill="both", expand=True)
+        interior = tk.Frame(lienzo, bg=PANEL)
+        dentro = lienzo.create_window((0, 0), window=interior, anchor="nw")
+        interior.bind(
+            "<Configure>", lambda _e: lienzo.configure(scrollregion=lienzo.bbox("all"))
+        )
+        lienzo.bind(
+            "<Configure>", lambda e: lienzo.itemconfigure(dentro, width=e.width)
+        )
+
+        def rueda(evento):
+            lienzo.yview_scroll(int(-evento.delta / 120), "units")
+
+        ventana.bind_all("<MouseWheel>", rueda)
+        ventana.bind("<Destroy>", lambda _e: ventana.unbind_all("<MouseWheel>"))
+
+        encabezado = tk.Frame(interior, bg=PANEL)
+        encabezado.pack(fill="x", padx=10, pady=(8, 4))
+        encabezado.columnconfigure(0, weight=1)
+        tk.Label(
+            encabezado, text="COMANDO", font=(FUENTE, 7, "bold"), bg=PANEL, fg=TENUE, anchor="w",
+        ).grid(row=0, column=0, sticky="w")
+        cortos = {"Miembro común": "Todos"}
+        for columna, nivel in enumerate(niveles, start=1):
+            tk.Label(
+                encabezado, text=cortos.get(nivel["nombre"], nivel["nombre"]),
+                font=(FUENTE, 7, "bold"), bg=PANEL, fg=TENUE, width=11,
+            ).grid(row=0, column=columna, sticky="ew", padx=2)
+
+        for nombre in sorted(self._niveles_permiso):
+            fila = tk.Frame(interior, bg=PANEL)
+            fila.pack(fill="x", padx=10, pady=1)
+            fila.columnconfigure(0, weight=1)
+            tk.Label(
+                fila, text=f"/{nombre}", font=("Consolas", 9), bg=PANEL, fg=TEXTO, anchor="w",
+            ).grid(row=0, column=0, sticky="w")
+            botones = []
+            for columna, nivel in enumerate(niveles, start=1):
+                boton = tk.Button(
+                    fila, text="", width=11, font=(FUENTE, 8, "bold"), bd=0,
+                    highlightthickness=0, cursor="hand2",
+                    command=lambda n=nombre, v=nivel["valor"]: self._poner_permiso(n, v),
+                )
+                boton.grid(row=0, column=columna, padx=2, pady=1, sticky="ew")
+                botones.append((nivel["valor"], boton))
+            self._botones_permiso[nombre] = botones
+            self._filas_permiso.append((nombre, fila))
+            self._pintar_fila(nombre)
+
+        buscar.trace_add("write", lambda *_a: self._filtrar_permisos(buscar.get()))
+        entrada.focus_set()
+
+    def _pintar_fila(self, nombre: str) -> None:
+        nivel = self._niveles_permiso.get(nombre, 1)
+        for valor, boton in self._botones_permiso.get(nombre, []):
+            puede = nivel <= valor
+            activo = nivel == valor
+            boton.configure(
+                text="SÍ" if puede else "NO",
+                bg="#1b3a2b" if activo else PANEL2,
+                fg=VERDE if activo else (TEXTO if puede else TENUE),
+                activebackground="#22452f" if activo else "#262b34",
+                activeforeground=VERDE if activo else TEXTO,
+            )
+
+    def _filtrar_permisos(self, texto: str) -> None:
+        texto = texto.strip().lower()
+        for nombre, fila in self._filas_permiso:
+            if texto and texto not in nombre:
+                fila.pack_forget()
+            else:
+                fila.pack(fill="x", padx=10, pady=1)
+
+    def _poner_permiso(self, nombre: str, nivel: int) -> None:
+        try:
+            respuesta = _pedir_con_cuerpo("/api/permisos", {"comando": nombre, "nivel": nivel})
+        except urllib.error.HTTPError as error:
+            messagebox.showwarning("Permisos", _mensaje_de_error(error) or "No pude cambiarlo.")
+            return
+        except (urllib.error.URLError, OSError):
+            messagebox.showwarning("Permisos", "El panel no contesta. Fijate que el bot esté andando.")
+            return
+        self._niveles_permiso[nombre] = nivel
+        self._pintar_fila(nombre)
+        self.pintar_aviso(respuesta.get("mensaje") or f"/{nombre} actualizado.")
+
+    def _reiniciar_permisos(self) -> None:
+        if not messagebox.askyesno(
+            "Permisos", "¿Volver todos los permisos a como vienen en el código?"
+        ):
+            return
+        try:
+            _pedir_con_cuerpo("/api/permisos/reiniciar", {})
+            datos = pedir("/api/permisos", espera=4.0)
+        except urllib.error.HTTPError as error:
+            messagebox.showwarning("Permisos", _mensaje_de_error(error) or "No pude reiniciarlos.")
+            return
+        except (urllib.error.URLError, OSError):
+            messagebox.showwarning("Permisos", "El panel no contesta.")
+            return
+        self._niveles_permiso = {c["nombre"]: c["nivel"] for c in datos.get("comandos", [])}
+        for nombre in self._niveles_permiso:
+            self._pintar_fila(nombre)
+        self.pintar_aviso("Permisos vueltos a los del código.")
 
     def prender(self, boton: tk.Button, prendido: bool) -> None:
         """Habilita o apaga el boton. Apagado no lleva la manito del mouse."""
