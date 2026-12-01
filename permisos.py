@@ -196,25 +196,39 @@ def guardar() -> None:
 
 
 def cambiar(nombre: str, nivel: int) -> bool:
-    """True si el cambio se hizo. Se aplica al toque, sin reiniciar."""
-    if nombre not in NIVELES or nivel not in (DIOS, MOD, DONADOR, BASICO):
+    """True si el cambio se hizo. Se aplica al toque, sin reiniciar.
+
+    Acepta comandos que no estaban en la lista (un plugin nuevo, por ejemplo):
+    se agregan solos con el nivel que elijas.
+    """
+    nombre = str(nombre or "").strip().lstrip("/").lower()
+    if not nombre or nivel not in (DIOS, MOD, DONADOR, BASICO):
         return False
     NIVELES[nombre] = nivel
     guardar()
     return True
 
 
-def listado() -> list[dict]:
-    """Los comandos con su nivel, para la tabla del panel."""
-    return [
-        {
+def listado(nombres=None) -> list[dict]:
+    """Los comandos con su nivel, para la tabla del panel.
+
+    Si le pasan los nombres que tiene el bot de verdad, la tabla sale de ahi:
+    asi un comando nuevo (o uno de un plugin) aparece solo, sin tocar codigo.
+    Los que no estaban en la lista van con "definido": False para marcarlos.
+    """
+    if not nombres:
+        nombres = list(NIVELES)
+    filas = []
+    for nombre in sorted({str(cada).strip().lower() for cada in nombres if str(cada).strip()}):
+        nivel = NIVELES.get(nombre, BASICO)
+        filas.append({
             "nombre": nombre,
             "nivel": nivel,
             "etiqueta": ETIQUETAS.get(nivel, ""),
             "marca": MARCAS.get(nivel, ""),
-        }
-        for nombre, nivel in sorted(NIVELES.items())
-    ]
+            "definido": nombre in NIVELES,
+        })
+    return filas
 
 
 def reiniciar() -> None:
