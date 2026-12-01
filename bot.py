@@ -278,8 +278,9 @@ def _portal_sin_presencias() -> bool:
     return edad < VIGENCIA_MARCA
 
 
-if not _portal_sin_presencias():
-    intents.presences = True
+# El rol de desconectados se borro: sin ese rol no hay nada que hacer con las
+# presencias, y Discord manda cientos de eventos por hora al pepe.
+intents.presences = False
 _HAY_PRESENCIAS = bool(intents.presences)
 
 if respuestas is not None:
@@ -2374,13 +2375,7 @@ async def _cocinado_pedido(verbo: str) -> str:
     lineas = [f"Permiso de presencia: {'activo' if _HAY_PRESENCIAS else 'APAGADO'}"]
     cada = cocinado.rol(gremio)
     lineas.append(f"Rol: {'existe' if cada is not None else 'NO existe'}")
-    desconectados = [
-        miembro for miembro in gremio.members
-        if not miembro.bot and miembro.status == discord.Status.offline
-    ]
-    lineas.append(
-        f"Miembros: {len(gremio.members)} ({len(desconectados)} desconectados)"
-    )
+    lineas.append(f"Miembros: {len(gremio.members)}")
     lineas.append("Ojo: Discord junta a todos los offline en 'Desconectado' y no "
                   "deja cambiar ese texto. El rol no logra nada.")
     if cada is not None:
