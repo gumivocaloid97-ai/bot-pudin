@@ -28,13 +28,14 @@ CATEGORIAS = [
     ]),
     ("🧭 Ayuda", 0x95A5A6, ["ayuda", "comandos"]),
     ("🛡️ Moderación", 0xE74C3C, [
-        "borrar", "expulsar", "banear", "silenciar", "warn", "warns", "unwarn",
-        "ban-grooming", "edad", "edad-faltantes", "sorteo", "panel",
+        "borrar", "limpiar", "expulsar", "banear", "silenciar", "warn", "warns",
+        "unwarn", "ban-grooming", "edad", "edad-faltantes", "sorteo", "panel",
     ]),
     ("🔒 Dios Pudin", 0x8E44AD, [
         "reiniciar", "actualizar", "cookies", "diagnostico", "comandos-staff",
         "colores", "contador", "donador", "donadores", "quitar-donador",
         "ticket-panel", "edad-panel", "radio-fija", "radio-ahora", "radio-tema",
+        "estilo", "rol", "roles",
     ]),
 ]
 
