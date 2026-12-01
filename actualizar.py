@@ -284,6 +284,23 @@ def faltan_paquetes() -> bool:
     return False
 
 
+def _destino_seguro(base: Path, nombre: str) -> Path | None:
+    """Donde escribir un archivo del ZIP, solo si cae dentro de base.
+
+    Sin esto un ZIP con "../../algo" escribe fuera de la carpeta.
+    """
+    limpio = nombre.replace("\\", "/").lstrip("/")
+    if not limpio or ".." in limpio.split("/"):
+        return None
+    raiz = base.resolve()
+    destino = (raiz / limpio).resolve()
+    try:
+        destino.relative_to(raiz)
+    except ValueError:
+        return None
+    return destino
+
+
 def asegurar_paquetes() -> bool:
     """Baja pystray y Pillow a la carpeta del runtime la primera vez."""
     if sys.platform != "win32" or not faltan_paquetes():
@@ -300,7 +317,16 @@ def asegurar_paquetes() -> bool:
         import zipfile
 
         with zipfile.ZipFile(temporal) as z:
-            z.extractall(destino)
+            for nombre in z.namelist():
+                final = _destino_seguro(destino, nombre)
+                if final is None:
+                    print(f"[paquetes] salteo {nombre}: se va de la carpeta")
+                    continue
+                if nombre.endswith("/"):
+                    final.mkdir(parents=True, exist_ok=True)
+                    continue
+                final.parent.mkdir(parents=True, exist_ok=True)
+                final.write_bytes(z.read(nombre))
         print(f"[paquetes] listo: {len(datos) // 1024} KB en {destino}")
         return True
     except Exception as error:
@@ -345,10 +371,13 @@ def asegurar_tkinter() -> bool:
                 if nombre.endswith("/"):
                     continue
                 if nombre.startswith("borde/"):
-                    destino = raiz / nombre[len("borde/"):]
+                    destino = _destino_seguro(raiz, nombre[len("borde/"):])
                 elif nombre.startswith("sitio/"):
-                    destino = sitio / nombre[len("sitio/"):]
+                    destino = _destino_seguro(sitio, nombre[len("sitio/"):])
                 else:
+                    continue
+                if destino is None:
+                    print(f"[tkinter] salteo {nombre}: se va de la carpeta")
                     continue
                 destino.parent.mkdir(parents=True, exist_ok=True)
                 destino.write_bytes(z.read(nombre))
