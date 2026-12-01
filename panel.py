@@ -28,6 +28,29 @@ CARPETA = Path(__file__).resolve().parent
 REGISTRO = CARPETA / "bot.log"
 PAGINA = CARPETA / "panel.html"
 ICONO = CARPETA / "icono.png"
+
+NOMBRE_COMANDO = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
+
+
+def _codigo_comando(nombre: str, descripcion: str, respuesta: str) -> str:
+    """El plugin que arma el comando nuevo.
+
+    Los textos van con repr(): asi una comilla o un salto de linea no rompen el
+    archivo y no se puede colar codigo por la respuesta.
+    """
+    return (
+        '"""Comando /' + nombre + ' armado desde el panel."""\n'
+        "\n"
+        "\n"
+        "def cargar(entorno) -> None:\n"
+        "    arbol = entorno.tree\n"
+        "\n"
+        "    @arbol.command(name=" + repr(nombre) + ", description=" + repr(descripcion) + ")\n"
+        "    async def responder(interaction) -> None:\n"
+        "        await interaction.response.send_message(" + repr(respuesta) + ")\n"
+        "\n"
+        '    entorno.log.info("comando /' + nombre + ' listo")\n'
+    )
 PUERTO = 8777
 CANAL_GENERAL = 1575699461777260645
 PUERTO_REMOTO = 8778
@@ -1074,6 +1097,63 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
         log.info("Permisos de comandos: vueltos a los del codigo")
         return web.json_response({"mensaje": "Listo, todos los permisos volvieron a como vienen."})
 
+    async def crear_comando(peticion):
+        """Arma un comando nuevo escribiendo un plugin en comandos/."""
+        if permisos is None:
+            return web.json_response({"mensaje": "Falta permisos.py."}, status=500)
+        try:
+            datos = await peticion.json()
+        except Exception:  # noqa: BLE001
+            return web.json_response({"mensaje": "No entendí el pedido."}, status=400)
+
+        nombre = str(datos.get("nombre", "")).strip().lstrip("/").lower()
+        descripcion = str(datos.get("descripcion", "")).strip()
+        respuesta = str(datos.get("respuesta", "")).strip()
+        try:
+            nivel = int(datos.get("nivel", permisos.BASICO))
+        except (TypeError, ValueError):
+            nivel = permisos.BASICO
+
+        if not NOMBRE_COMANDO.match(nombre):
+            return web.json_response(
+                {"mensaje": "El nombre va en minúsculas, sin espacios (a-z, 0-9, - y _)."},
+                status=400,
+            )
+        if not descripcion or len(descripcion) > 100:
+            return web.json_response(
+                {"mensaje": "La descripción tiene que tener entre 1 y 100 letras."}, status=400
+            )
+        if not respuesta or len(respuesta) > 2000:
+            return web.json_response(
+                {"mensaje": "La respuesta tiene que tener entre 1 y 2000 letras."}, status=400
+            )
+        if nombre in set(nombres_de_comandos()) or nombre in permisos.NIVELES:
+            return web.json_response({"mensaje": f"Ya existe un comando /{nombre}."}, status=400)
+
+        destino = CARPETA / "comandos" / f"{nombre}.py"
+        if destino.exists():
+            return web.json_response({"mensaje": f"Ya hay un archivo {nombre}.py."}, status=400)
+
+        try:
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            destino.write_text(_codigo_comando(nombre, descripcion, respuesta), encoding="utf-8")
+        except OSError as error:
+            return web.json_response({"mensaje": f"No pude escribir el archivo: {error}"}, status=500)
+
+        permisos.cambiar(nombre, nivel)
+        log.info("Comando /%s creado desde el panel (%s)", nombre, destino.name)
+
+        cargado = False
+        if recargar_plugins is not None:
+            try:
+                await recargar_plugins()
+                cargado = True
+            except Exception as error:  # noqa: BLE001
+                log.warning("El comando /%s quedo escrito pero no se pudo recargar: %s", nombre, error)
+
+        aviso = f"/{nombre} creado y listo." if cargado else f"/{nombre} creado. Reiniciá para que aparezca."
+        return web.json_response({"mensaje": aviso, "cargado": cargado})
+
     async def carpeta(_peticion):
         listo = _abrir(CARPETA)
         return web.json_response(
@@ -1232,6 +1312,7 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
     aplicacion.router.add_get("/api/permisos", ver_permisos)
     aplicacion.router.add_post("/api/permisos", cambiar_permiso)
     aplicacion.router.add_post("/api/permisos/reiniciar", reiniciar_permisos)
+    aplicacion.router.add_post("/api/comandos/nuevo", crear_comando)
     aplicacion.router.add_post("/api/mantenimiento", mantenimiento)
     aplicacion.router.add_post("/api/recargar", recargar)
     aplicacion.router.add_post("/api/comandos", alternar_comando)
