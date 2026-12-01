@@ -2037,16 +2037,9 @@ async def comando_ban_grooming(
     miembro: discord.Member,
     prueba: str = "",
 ) -> None:
-    if miembro.id == interaction.user.id:
-        await interaction.response.send_message("No te podés banear a vos mismo.", ephemeral=True)
-        return
-    if miembro.id == client.user.id:
-        await interaction.response.send_message("Ese soy yo.", ephemeral=True)
-        return
-    if miembro.top_role >= interaction.guild.me.top_role:
-        await interaction.response.send_message(
-            "No puedo banearlo: su rol está arriba del mío.", ephemeral=True
-        )
+    problema = _no_puedo_tocar(interaction, miembro)
+    if problema:
+        await interaction.response.send_message(problema, ephemeral=True)
         return
     await interaction.response.defer(ephemeral=True)
     motivo = f"Grooming o acoso a menores. Reportado por {interaction.user}. {prueba}".strip()
@@ -3032,6 +3025,26 @@ async def comando_borrar(interaction: discord.Interaction, cantidad: app_command
     await interaction.followup.send(f"Borre {len(borrados)} mensajes.", ephemeral=True)
 
 
+def _no_puedo_tocar(interaction: discord.Interaction, miembro: discord.Member) -> str:
+    """Motivo por el que quien ejecuta no puede sancionar a ese miembro. Vacio = puede.
+
+    Sin esto un moderador podia banear al dueño o a alguien de mas jerarquia: el
+    bot tiene rol alto, asi que Discord lo dejaba pasar.
+    """
+    if miembro.id == interaction.user.id:
+        return "No te podés sancionar a vos mismo."
+    if client.user is not None and miembro.id == client.user.id:
+        return "Ese soy yo."
+    if miembro.id == interaction.guild.owner_id:
+        return "No puedo tocar al dueño del servidor."
+    if interaction.user.id != interaction.guild.owner_id:
+        if miembro.top_role >= interaction.user.top_role:
+            return "Ese rol está arriba o igual al tuyo."
+    if miembro.top_role >= interaction.guild.me.top_role:
+        return "Su rol está arriba del mío."
+    return ""
+
+
 @tree.command(name="expulsar", description="Expulsa a un miembro del servidor")
 @app_commands.describe(usuario="A quien expulsar", motivo="Por que")
 @app_commands.default_permissions(kick_members=True)
@@ -3039,8 +3052,9 @@ async def comando_expulsar(interaction: discord.Interaction, usuario: discord.Me
     if not tiene(interaction, kick_members=True):
         await negar(interaction, "Expulsar miembros")
         return
-    if usuario.id == interaction.user.id:
-        await interaction.response.send_message("No te puedo expulsar a vos mismo.", ephemeral=True)
+    problema = _no_puedo_tocar(interaction, usuario)
+    if problema:
+        await interaction.response.send_message(problema, ephemeral=True)
         return
     try:
         await usuario.kick(reason=motivo)
@@ -3057,8 +3071,9 @@ async def comando_banear(interaction: discord.Interaction, usuario: discord.Memb
     if not tiene(interaction, ban_members=True):
         await negar(interaction, "Banear miembros")
         return
-    if usuario.id == interaction.user.id:
-        await interaction.response.send_message("No te puedo banear a vos mismo.", ephemeral=True)
+    problema = _no_puedo_tocar(interaction, usuario)
+    if problema:
+        await interaction.response.send_message(problema, ephemeral=True)
         return
     try:
         await usuario.ban(reason=motivo, delete_message_days=0)
@@ -3079,6 +3094,10 @@ async def comando_silenciar(
 ) -> None:
     if not tiene(interaction, moderate_members=True):
         await negar(interaction, "Silenciar miembros")
+        return
+    problema = _no_puedo_tocar(interaction, usuario)
+    if problema:
+        await interaction.response.send_message(problema, ephemeral=True)
         return
     try:
         await usuario.timeout(datetime.timedelta(minutes=minutos), reason=f"{interaction.user}: {motivo}")
@@ -3114,8 +3133,9 @@ async def comando_warn(
     if usuario.bot:
         await interaction.response.send_message("Los bots no juntan advertencias.", ephemeral=True)
         return
-    if usuario.id == interaction.user.id:
-        await interaction.response.send_message("No te podes advertir a vos mismo.", ephemeral=True)
+    problema = _no_puedo_tocar(interaction, usuario)
+    if problema:
+        await interaction.response.send_message(problema, ephemeral=True)
         return
 
     total = moderacion.agregar(interaction.guild.id, usuario.id, interaction.user.id, motivo)
