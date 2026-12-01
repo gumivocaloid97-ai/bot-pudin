@@ -396,6 +396,11 @@ class Ventana:
         )
         entrada.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
         tk.Button(
+            barra, text="Agregar comando", command=self._nuevo_comando,
+            font=(FUENTE, 9, "bold"), bg="#33261c", fg=CARAMELO, activebackground="#3b2b1f",
+            activeforeground=CARAMELO, bd=0, highlightthickness=0, padx=12, pady=6, cursor="hand2",
+        ).pack(side="left", padx=(0, 8))
+        tk.Button(
             barra, text="Actualizar lista", command=self._refrescar_permisos,
             font=(FUENTE, 9, "bold"), bg=PANEL2, fg=TEXTO, activebackground="#262b34",
             activeforeground=TEXTO, bd=0, highlightthickness=0, padx=12, pady=6, cursor="hand2",
@@ -469,6 +474,114 @@ class Ventana:
 
     def _texto_comando(self, nombre: str) -> str:
         return f"/{nombre}" if nombre in getattr(self, "_definidos", set()) else f"/{nombre}  · nuevo"
+
+    def _nuevo_comando(self) -> None:
+        """Ventana chica para crear un comando sin tocar el codigo.
+
+        Lo que escribe se guarda como un plugin en comandos/ y se recarga, asi
+        el comando queda andando en el acto.
+        """
+        dlg = tk.Toplevel(self.raiz)
+        dlg.title("Agregar comando · Bot Pudin")
+        dlg.geometry("600x540")
+        dlg.minsize(520, 460)
+        dlg.configure(bg=FONDO)
+        dlg.transient(self.raiz)
+
+        tk.Label(
+            dlg, text="Agregar un comando", font=(FUENTE, 14, "bold"),
+            bg=FONDO, fg=TEXTO, anchor="w",
+        ).pack(fill="x", padx=18, pady=(16, 2))
+        tk.Label(
+            dlg,
+            text="Se guarda como un plugin en la carpeta comandos/ y se carga solo, "
+                 "sin reiniciar. Después lo podés cambiar de nivel acá mismo.",
+            font=(FUENTE, 9), bg=FONDO, fg=TENUE, anchor="w", justify="left", wraplength=560,
+        ).pack(fill="x", padx=18, pady=(0, 10))
+
+        def campo(titulo: str) -> tk.Entry:
+            tk.Label(
+                dlg, text=titulo, font=(FUENTE, 8, "bold"), bg=FONDO, fg=TENUE, anchor="w",
+            ).pack(fill="x", padx=18, pady=(8, 2))
+            entrada = tk.Entry(
+                dlg, font=(FUENTE, 10), bg=PANEL2, fg=TEXTO, insertbackground=TEXTO,
+                bd=0, highlightthickness=1, highlightbackground=BORDE, highlightcolor=VERDE,
+            )
+            entrada.pack(fill="x", padx=18, ipady=5)
+            return entrada
+
+        nombre = campo("NOMBRE (sin la barra, en minúsculas: saludo, mi-comando)")
+        descripcion = campo("DESCRIPCIÓN (lo que se lee en Discord)")
+
+        tk.Label(
+            dlg, text="QUÉ CONTESTA", font=(FUENTE, 8, "bold"), bg=FONDO, fg=TENUE, anchor="w",
+        ).pack(fill="x", padx=18, pady=(8, 2))
+        respuesta = tk.Text(
+            dlg, font=(FUENTE, 10), bg=PANEL2, fg=TEXTO, height=5, insertbackground=TEXTO,
+            bd=0, highlightthickness=1, highlightbackground=BORDE, padx=10, pady=8, wrap="word",
+        )
+        respuesta.pack(fill="both", expand=True, padx=18)
+
+        tk.Label(
+            dlg, text="QUIÉN LO PUEDE USAR", font=(FUENTE, 8, "bold"), bg=FONDO, fg=TENUE,
+            anchor="w",
+        ).pack(fill="x", padx=18, pady=(10, 2))
+        elegido = tk.IntVar(value=1)
+        fila_niveles = tk.Frame(dlg, bg=FONDO)
+        fila_niveles.pack(fill="x", padx=18)
+        for texto, valor in (("Todos", 1), ("Donador", 2), ("Mod", 3), ("Admin", 4)):
+            tk.Radiobutton(
+                fila_niveles, text=texto, variable=elegido, value=valor, indicatoron=0,
+                font=(FUENTE, 9, "bold"), bg=PANEL2, fg=TEXTO, selectcolor="#1b3a2b",
+                activebackground="#262b34", activeforeground=TEXTO, bd=0,
+                highlightthickness=0, padx=12, pady=6, cursor="hand2", width=9,
+            ).pack(side="left", padx=(0, 6))
+
+        botones = tk.Frame(dlg, bg=FONDO)
+        botones.pack(fill="x", padx=18, pady=14)
+
+        def crear() -> None:
+            datos = {
+                "nombre": nombre.get().strip().lstrip("/").lower(),
+                "descripcion": descripcion.get().strip(),
+                "respuesta": respuesta.get("1.0", "end").strip(),
+                "nivel": elegido.get(),
+            }
+            if not (datos["nombre"] and datos["descripcion"] and datos["respuesta"]):
+                messagebox.showwarning(
+                    "Agregar comando",
+                    "Faltan datos: nombre, descripción y qué contesta.",
+                    parent=dlg,
+                )
+                return
+            try:
+                salida = _pedir_con_cuerpo("/api/comandos/nuevo", datos)
+            except urllib.error.HTTPError as error:
+                messagebox.showwarning(
+                    "Agregar comando", _mensaje_de_error(error) or "No se pudo crear.", parent=dlg
+                )
+                return
+            except (urllib.error.URLError, OSError):
+                messagebox.showwarning(
+                    "Agregar comando", "El panel no contesta. Fijate que el bot esté andando.", parent=dlg
+                )
+                return
+            dlg.destroy()
+            messagebox.showinfo("Agregar comando", salida.get("mensaje") or "Listo.")
+            self._refrescar_permisos()
+
+        tk.Button(
+            botones, text="Crear comando", command=crear, font=(FUENTE, 9, "bold"),
+            bg="#33261c", fg=CARAMELO, activebackground="#3b2b1f", activeforeground=CARAMELO,
+            bd=0, highlightthickness=0, padx=16, pady=7, cursor="hand2",
+        ).pack(side="right")
+        tk.Button(
+            botones, text="Cancelar", command=dlg.destroy, font=(FUENTE, 9, "bold"),
+            bg=PANEL2, fg=TEXTO, activebackground="#262b34", activeforeground=TEXTO,
+            bd=0, highlightthickness=0, padx=16, pady=7, cursor="hand2",
+        ).pack(side="right", padx=(0, 8))
+
+        nombre.focus_set()
 
     def _pintar_fila(self, nombre: str) -> None:
         nivel = self._niveles_permiso.get(nombre, 1)
