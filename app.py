@@ -361,6 +361,8 @@ class Ventana:
             return
 
         self._niveles_permiso = {c["nombre"]: c["nivel"] for c in datos.get("comandos", [])}
+        self._definidos = {c["nombre"] for c in datos.get("comandos", []) if c.get("definido", True)}
+        self._etiquetas_permiso: dict[str, tk.Label] = {}
         self._botones_permiso: dict[str, list[tuple[int, tk.Button]]] = {}
         self._filas_permiso: list[tuple[str, tk.Frame]] = []
         niveles = datos.get("niveles", [])
@@ -393,6 +395,11 @@ class Ventana:
             highlightbackground=BORDE, highlightcolor=VERDE,
         )
         entrada.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
+        tk.Button(
+            barra, text="Actualizar lista", command=self._refrescar_permisos,
+            font=(FUENTE, 9, "bold"), bg=PANEL2, fg=TEXTO, activebackground="#262b34",
+            activeforeground=TEXTO, bd=0, highlightthickness=0, padx=12, pady=6, cursor="hand2",
+        ).pack(side="left", padx=(0, 8))
         tk.Button(
             barra, text="Volver a los del código", command=self._reiniciar_permisos,
             font=(FUENTE, 9, "bold"), bg=PANEL2, fg=TEXTO, activebackground="#262b34",
@@ -438,9 +445,12 @@ class Ventana:
             fila = tk.Frame(interior, bg=PANEL)
             fila.pack(fill="x", padx=10, pady=1)
             fila.columnconfigure(0, weight=1)
-            tk.Label(
-                fila, text=f"/{nombre}", font=("Consolas", 9), bg=PANEL, fg=TEXTO, anchor="w",
-            ).grid(row=0, column=0, sticky="w")
+            etiqueta = tk.Label(
+                fila, text=self._texto_comando(nombre), font=("Consolas", 9), bg=PANEL,
+                fg=TEXTO if nombre in self._definidos else CARAMELO, anchor="w",
+            )
+            etiqueta.grid(row=0, column=0, sticky="w")
+            self._etiquetas_permiso[nombre] = etiqueta
             botones = []
             for columna, nivel in enumerate(niveles, start=1):
                 boton = tk.Button(
@@ -456,6 +466,9 @@ class Ventana:
 
         buscar.trace_add("write", lambda *_a: self._filtrar_permisos(buscar.get()))
         entrada.focus_set()
+
+    def _texto_comando(self, nombre: str) -> str:
+        return f"/{nombre}" if nombre in getattr(self, "_definidos", set()) else f"/{nombre}  · nuevo"
 
     def _pintar_fila(self, nombre: str) -> None:
         nivel = self._niveles_permiso.get(nombre, 1)
@@ -488,8 +501,23 @@ class Ventana:
             messagebox.showwarning("Permisos", "El panel no contesta. Fijate que el bot esté andando.")
             return
         self._niveles_permiso[nombre] = nivel
+        self._definidos.add(nombre)
+        etiqueta = self._etiquetas_permiso.get(nombre)
+        if etiqueta is not None:
+            etiqueta.configure(text=self._texto_comando(nombre), fg=TEXTO)
         self._pintar_fila(nombre)
         self.pintar_aviso(respuesta.get("mensaje") or f"/{nombre} actualizado.")
+
+    def _refrescar_permisos(self) -> None:
+        """Vuelve a pedir la lista: asi aparece un comando o un plugin nuevo."""
+        ventana = getattr(self, "_ventana_permisos", None)
+        if ventana is not None:
+            try:
+                ventana.destroy()
+            except tk.TclError:
+                pass
+        self._ventana_permisos = None
+        self.abrir_permisos()
 
     def _reiniciar_permisos(self) -> None:
         if not messagebox.askyesno(
@@ -506,6 +534,9 @@ class Ventana:
             messagebox.showwarning("Permisos", "El panel no contesta.")
             return
         self._niveles_permiso = {c["nombre"]: c["nivel"] for c in datos.get("comandos", [])}
+        self._definidos = {c["nombre"] for c in datos.get("comandos", []) if c.get("definido", True)}
+        for nombre, etiqueta in self._etiquetas_permiso.items():
+            etiqueta.configure(text=self._texto_comando(nombre), fg=TEXTO if nombre in self._definidos else CARAMELO)
         for nombre in self._niveles_permiso:
             self._pintar_fila(nombre)
         self.pintar_aviso("Permisos vueltos a los del código.")
