@@ -2098,7 +2098,7 @@ async def comando_edad_faltantes(
 
 
 @tree.command(name="edad-panel", description="Publica el boton para elegir mayor o menor de 18")
-@app_commands.default_permissions(administrator=True)
+@app_commands.default_permissions(moderate_members=True)
 async def comando_edad_panel(interaction: discord.Interaction) -> None:
     if edad is None:
         await interaction.response.send_message("Falta el archivo edad.py.", ephemeral=True)
@@ -2533,7 +2533,7 @@ async def comando_colores(interaction: discord.Interaction) -> None:
 
 
 @tree.command(name="ticket-panel", description="Publica el panel de donaciones con el boton")
-@app_commands.default_permissions(administrator=True)
+@app_commands.default_permissions(moderate_members=True)
 async def comando_ticket_panel(interaction: discord.Interaction) -> None:
     if tickets is None:
         await interaction.response.send_message("Falta el archivo tickets.py.", ephemeral=True)
