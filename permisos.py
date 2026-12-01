@@ -6,15 +6,18 @@ Tres niveles, de mayor a menor:
            Administrador de Discord. Puede con todo.
   MOD      quien tenga el rol "Moderador" o algun permiso de moderacion.
            Puede moderar y todo lo basico.
+  DONADOR  quien tenga el rol de donador. Paneles que son beneficio de quien
+           dona, como el de musica. El equipo tambien puede.
   BASICO   cualquier miembro. Musica, niveles, perfil y ayuda.
 """
 
 from __future__ import annotations
 
-DIOS, MOD, BASICO = 3, 2, 1
+DIOS, MOD, DONADOR, BASICO = 4, 3, 2, 1
 
 NOMBRES_DIOS = {"dios pudin", "dios", "dios pudin v2", "owner", "dueño"}
 NOMBRES_MOD = {"moderador", "moderadora", "mod", "mods", "staff", "moderacion"}
+NOMBRES_DONADOR = {"donador", "donadora", "donadores", "donante", "vip"}
 
 # Nombres de comando (los mismos de Discord, con guion) y su nivel minimo.
 NIVELES = {
@@ -22,12 +25,13 @@ NIVELES = {
     "actualizar": DIOS,
     "colores": DIOS,
     "comandos": BASICO,
+    "controles": DONADOR,
     "contador": DIOS,
     "cookies": DIOS,
     "diagnostico": DIOS,
     "donador": DIOS,
     "donadores": DIOS,
-    "edad-panel": DIOS,
+    "edad-panel": MOD,
     "estilo": DIOS,
     "quitar-donador": DIOS,
     "radio-ahora": DIOS,
@@ -36,7 +40,7 @@ NIVELES = {
     "reiniciar": DIOS,
     "rol": DIOS,
     "roles": DIOS,
-    "ticket-panel": DIOS,
+    "ticket-panel": MOD,
     # --- moderacion ---
     "ban-grooming": MOD,
     "banear": MOD,
@@ -48,14 +52,12 @@ NIVELES = {
     "limpiar": MOD,
     "panel": MOD,
     "silenciar": MOD,
-    "sorteo": MOD,
     "unwarn": MOD,
     "warn": MOD,
     "warns": MOD,
     # --- basicos: cualquiera ---
     "ayuda": BASICO,
     "cola": BASICO,
-    "controles": BASICO,
     "cumple": BASICO,
     "encuesta": BASICO,
     "filtro": BASICO,
@@ -72,13 +74,14 @@ NIVELES = {
     "salir": BASICO,
     "saltar": BASICO,
     "servidor": BASICO,
+    "sorteo": BASICO,
     "top": BASICO,
     "usuario": BASICO,
     "version": BASICO,
 }
 
-ETIQUETAS = {DIOS: "Dios Pudin", MOD: "moderacion", BASICO: ""}
-MARCAS = {DIOS: "🔒", MOD: "🛡️", BASICO: ""}
+ETIQUETAS = {DIOS: "Dios Pudin", MOD: "moderacion", DONADOR: "donadores", BASICO: ""}
+MARCAS = {DIOS: "🔒", MOD: "🛡️", DONADOR: "💎", BASICO: ""}
 
 
 def nivel_del_comando(nombre: str) -> int:
@@ -112,6 +115,8 @@ def nivel_de(miembro) -> int:
                       "ban_members", "manage_guild")
     ):
         return MOD
+    if any(cada in nombre for nombre in nombres for cada in NOMBRES_DONADOR):
+        return DONADOR
     return BASICO
 
 
@@ -122,6 +127,8 @@ def puede(miembro, nombre_comando: str) -> tuple[bool, str]:
         return True, ""
     if necesario == DIOS:
         return False, "Ese comando es solo para Dios Pudin."
+    if necesario == DONADOR:
+        return False, "Ese comando es para donadores y el equipo."
     return False, "Ese comando es para el equipo de moderacion."
 
 
@@ -131,11 +138,14 @@ def marca(nombre_comando: str) -> str:
 
 def tabla() -> str:
     """La tabla para revisar de un vistazo."""
-    orden = {DIOS: 0, MOD: 1, BASICO: 2}
+    orden = {DIOS: 0, MOD: 1, DONADOR: 2, BASICO: 3}
     filas = sorted(NIVELES.items(), key=lambda par: (orden[par[1]], par[0]))
     lineas = []
-    for nivel in (DIOS, MOD, BASICO):
-        titulo = {DIOS: "DIOS PUDIN", MOD: "MODERACION", BASICO: "BASICOS (todos)"}[nivel]
+    for nivel in (DIOS, MOD, DONADOR, BASICO):
+        titulo = {
+            DIOS: "DIOS PUDIN", MOD: "MODERACION", DONADOR: "DONADORES",
+            BASICO: "BASICOS (todos)",
+        }[nivel]
         nombres = [nombre for nombre, n in filas if n == nivel]
         lineas.append(f"\n{titulo} ({len(nombres)}):")
         lineas.append("  " + " · ".join(nombres))
