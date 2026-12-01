@@ -37,10 +37,50 @@ def _guardar(archivo: Path, datos) -> None:
 # --- encuestas -------------------------------------------------------------
 
 
-def crear_encuesta(pregunta: str, opciones: list[str], autor: str) -> str:
+def _ident_unico(usados) -> int:
+    """Un id que no se repita.
+
+    Antes era solo el milisegundo: dos cosas creadas en el mismo ms quedaban
+    con el mismo id y la segunda pisaba a la primera.
+    """
+    usados = {int(cada) for cada in usados}
+    ident = int(time.time() * 1000)
+    while ident in usados:
+        ident += 1
+    return ident
+
+
+MAX_ENCUESTAS = 200
+MAX_ENCUESTAS_POR_PERSONA = 5
+MAX_RECORDATORIOS_POR_PERSONA = 10
+
+
+def crear_encuesta(
+    pregunta: str, opciones: list[str], autor: str, autor_id: int = 0
+) -> str | None:
+    """None si esa persona ya tiene demasiadas encuestas abiertas.
+
+    Sin tope, cualquiera podia llenar el disco: cada encuesta reescribe el
+    archivo entero y nunca se borraba ninguna.
+    """
     datos = _leer(ARCHIVO_ENCUESTAS, {})
-    ident = str(int(time.time() * 1000))
-    datos[ident] = {"pregunta": pregunta, "opciones": opciones, "votos": {}, "autor": autor}
+    if autor_id and sum(
+        1 for cada in datos.values() if cada.get("autor_id") == autor_id
+    ) >= MAX_ENCUESTAS_POR_PERSONA:
+        return None
+    ident = str(_ident_unico(datos))
+    datos[ident] = {
+        "pregunta": pregunta,
+        "opciones": opciones,
+        "votos": {},
+        "autor": autor,
+        "autor_id": autor_id,
+        "creada": time.time(),
+    }
+    if len(datos) > MAX_ENCUESTAS:
+        sobran = len(datos) - MAX_ENCUESTAS
+        for clave in sorted(datos, key=lambda cada: datos[cada].get("creada", 0))[:sobran]:
+            datos.pop(clave, None)
     _guardar(ARCHIVO_ENCUESTAS, datos)
     return ident
 
@@ -142,7 +182,7 @@ def agregar_recordatorio(
     texto: str,
 ) -> int:
     datos = _leer(ARCHIVO_RECORDATORIOS, [])
-    ident = int(time.time() * 1000)
+    ident = _ident_unico({cada["id"] for cada in datos})
     datos.append(
         {
             "id": ident,
@@ -155,6 +195,10 @@ def agregar_recordatorio(
     )
     _guardar(ARCHIVO_RECORDATORIOS, datos)
     return ident
+
+
+def cuantos_recordatorios(usuario_id: int) -> int:
+    return sum(1 for cada in _leer(ARCHIVO_RECORDATORIOS, []) if cada.get("usuario") == usuario_id)
 
 
 def recordatorios_vencidos(ahora: float | None = None) -> list[dict]:
