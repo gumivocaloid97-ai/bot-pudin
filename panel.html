@@ -180,6 +180,9 @@
   .nivel.no{opacity:.3}
   .nivel.activo{background:rgba(61,220,151,.15);border-color:var(--verde);color:var(--verde);
     box-shadow:var(--anillo)}
+  .chip-nuevo{font-size:9px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
+    color:var(--caramelo);border:1px solid rgba(246,196,138,.4);border-radius:999px;
+    padding:1px 6px;margin-left:8px;vertical-align:middle}
   .item{display:flex;align-items:center;gap:12px;padding:11px 14px;border:1px solid var(--borde);
     border-radius:12px;background:var(--panel2)}
   .item:hover{border-color:var(--borde2)}
@@ -452,8 +455,9 @@
         </p>
         <div class="barra-filtros">
           <input id="buscar-permiso" placeholder="Buscar comando…" autocomplete="off">
-          <button onclick="reiniciarPermisos()">
-            <svg class="ico"><use href="#i-refresh"/></svg> Volver a los del código</button>
+          <button onclick="cargarPermisos()">
+            <svg class="ico"><use href="#i-refresh"/></svg> Actualizar</button>
+          <button onclick="reiniciarPermisos()">Volver a los del código</button>
         </div>
         <div class="tabla-permisos" id="tabla-permisos"></div>
       </div>
@@ -846,7 +850,8 @@ function pintarPermisos() {
           title="${escapar(n.nombre)}: ${puede ? "sí" : "no"} puede"
           onclick="ponerPermiso('${escapar(c.nombre)}', ${n.valor})">${puede ? "SÍ" : "NO"}</button>`;
       }).join("");
-      return `<div class="fila-permiso"><div class="nombre-comando" title="/${escapar(c.nombre)}">/${escapar(c.nombre)}</div>${celdas}</div>`;
+      const nuevo = c.definido === false ? '<span class="chip-nuevo">nuevo</span>' : "";
+      return `<div class="fila-permiso"><div class="nombre-comando" title="/${escapar(c.nombre)}">/${escapar(c.nombre)}${nuevo}</div>${celdas}</div>`;
     }).join("") || '<div class="vacio">Ningún comando coincide.</div>';
 }
 
