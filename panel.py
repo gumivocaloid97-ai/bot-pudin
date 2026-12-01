@@ -158,18 +158,26 @@ PAGINA_CLAVE = """<!doctype html><html lang="es"><meta charset="utf-8">
 </form></html>"""
 
 
+_IP_LOCAL = {"valor": "", "hasta": 0.0}
+
+
 def _ip_local() -> str:
     """La IP de esta PC en la red wifi, sin depender de estar conectado."""
+    if _IP_LOCAL["valor"] and time.time() < _IP_LOCAL["hasta"]:
+        return _IP_LOCAL["valor"]
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as prueba:
             prueba.settimeout(0.3)
             prueba.connect(("8.8.8.8", 80))
-            return prueba.getsockname()[0]
+            valor = prueba.getsockname()[0]
     except OSError:
         try:
-            return socket.gethostbyname(socket.gethostname())
+            valor = socket.gethostbyname(socket.gethostname())
         except OSError:
-            return "127.0.0.1"
+            valor = "127.0.0.1"
+    _IP_LOCAL["valor"] = valor
+    _IP_LOCAL["hasta"] = time.time() + 60
+    return valor
 
 
 def _clave_vigente() -> str:
@@ -180,7 +188,7 @@ def _clave_vigente() -> str:
 
 
 def _clave_nueva() -> str:
-    _ACCESO["clave"] = secrets.token_hex(3)
+    _ACCESO["clave"] = secrets.token_hex(6)
     _ACCESO["hasta"] = time.time() + MINUTOS_REMOTO * 60
     return _ACCESO["clave"]
 
@@ -1079,16 +1087,32 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
     FALLOS_MAXIMOS = 8
     CASTIGO_SEGUNDOS = 300.0
 
+    def _host_local(peticion) -> bool:
+        """El Host tiene que ser de esta compu.
+
+        Sin esto, una pagina web puede apuntar un dominio propio a 127.0.0.1
+        (DNS rebinding) y el pedido llega desde local sin pedir la clave.
+        """
+        cabecera = (peticion.headers.get("Host") or "").strip().lower()
+        if not cabecera:
+            return False
+        if cabecera.startswith("["):
+            host = cabecera.split("]")[0].lstrip("[")
+        else:
+            host = cabecera.split(":")[0]
+        return host in ("127.0.0.1", "localhost", "::1", _ip_local())
+
     def _de_afuera(peticion) -> bool:
         """True si el pedido no viene de esta misma compu.
 
-        No se mira el `Host`: cualquiera lo puede escribir en un curl y entrar
-        como si fuera local. Se mira de donde viene la conexion y si trae las
-        cabeceras que agrega cloudflared (esas no se pueden borrar desde afuera).
+        Se miran las cabeceras que agrega cloudflared (esas no las puede borrar
+        nadie desde afuera), el Host y de donde viene la conexion.
         """
         for cabecera in ("cf-connecting-ip", "cf-ray", "x-forwarded-for", "x-real-ip"):
             if peticion.headers.get(cabecera):
                 return True
+        if not _host_local(peticion):
+            return True
         transporte = getattr(peticion, "transport", None)
         par = transporte.get_extra_info("peername") if transporte is not None else None
         ip = par[0] if isinstance(par, tuple) else str(par or "")
