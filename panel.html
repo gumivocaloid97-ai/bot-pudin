@@ -164,6 +164,22 @@
 
   /* ---------- listas ---------- */
   .lista{display:grid;gap:7px;max-height:58vh;overflow:auto}
+  .tabla-permisos{display:grid;gap:6px;max-height:58vh;overflow:auto;padding-right:4px}
+  .fila-permiso{display:grid;grid-template-columns:minmax(150px,1fr) repeat(4,86px);gap:7px;
+    align-items:center;padding:6px 10px;border:1px solid var(--borde);border-radius:11px;
+    background:var(--panel2)}
+  .fila-permiso.cabeza{background:none;border:none;padding:0 10px 2px;color:var(--tenue);
+    font-size:11px;text-transform:uppercase;letter-spacing:.06em;text-align:center}
+  .fila-permiso.cabeza div:first-child{text-align:left}
+  .fila-permiso .nombre-comando{font-family:"Cascadia Mono",Consolas,monospace;font-size:12.5px;
+    font-weight:600;color:var(--texto);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .nivel{border:1px solid var(--borde2);background:var(--panel3);color:var(--texto2);
+    border-radius:8px;padding:4px 0;font-size:11px;font-weight:700;cursor:pointer;
+    transition:all .12s ease}
+  .nivel:hover{border-color:var(--verde-oscuro)}
+  .nivel.no{opacity:.3}
+  .nivel.activo{background:rgba(61,220,151,.15);border-color:var(--verde);color:var(--verde);
+    box-shadow:var(--anillo)}
   .item{display:flex;align-items:center;gap:12px;padding:11px 14px;border:1px solid var(--borde);
     border-radius:12px;background:var(--panel2)}
   .item:hover{border-color:var(--borde2)}
@@ -238,6 +254,7 @@
   <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></symbol>
   <symbol id="i-term" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3"/><path d="M13 15h4"/></symbol>
   <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v6M15 3v6"/><path d="M6 9h12v3a6 6 0 0 1-6 6 6 6 0 0 1-6-6z"/><path d="M12 18v3"/></symbol>
+  <symbol id="i-llave" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14v3"/></symbol>
   <symbol id="i-sol" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></symbol>
   <symbol id="i-luna" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5 19 12 7 19.5z"/></symbol>
@@ -265,6 +282,7 @@
       <button data-pestana="stats"><svg class="ico"><use href="#i-chart"/></svg> Estadísticas</button>
       <button data-pestana="logs"><svg class="ico"><use href="#i-doc"/></svg> Registros</button>
       <button data-pestana="comandos"><svg class="ico"><use href="#i-term"/></svg> Comandos</button>
+      <button data-pestana="permisos"><svg class="ico"><use href="#i-llave"/></svg> Permisos</button>
       <button data-pestana="plugins"><svg class="ico"><use href="#i-plug"/></svg> Plugins</button>
     </nav>
     <div class="pie-barra">
@@ -423,6 +441,24 @@
       </div>
     </section>
 
+    <!-- ================= PERMISOS ================= -->
+    <section id="pestana-permisos" hidden>
+      <div class="caja">
+        <h2>Permisos · quién puede usar cada comando</h2>
+        <p class="pie" style="margin:0 0 14px;line-height:1.55">
+          Tocá una columna para bajar o subir el nivel de ese comando. La columna
+          marcada es el mínimo: los de la derecha también pueden. Se aplica al
+          instante; el menú de Discord se acomoda cuando el bot reinicia.
+        </p>
+        <div class="barra-filtros">
+          <input id="buscar-permiso" placeholder="Buscar comando…" autocomplete="off">
+          <button onclick="reiniciarPermisos()">
+            <svg class="ico"><use href="#i-refresh"/></svg> Volver a los del código</button>
+        </div>
+        <div class="tabla-permisos" id="tabla-permisos"></div>
+      </div>
+    </section>
+
     <!-- ================= PLUGINS ================= -->
     <section id="pestana-plugins" hidden>
       <div class="caja">
@@ -496,7 +532,7 @@ ponerTema((() => { try { return localStorage.getItem("pudin-tema") || "oscuro"; 
 
 /* ---------------- pestañas ---------------- */
 function irA(cual) {
-  ["general", "stats", "logs", "comandos", "plugins"].forEach((otra) => {
+  ["general", "stats", "logs", "comandos", "permisos", "plugins"].forEach((otra) => {
     $(`pestana-${otra}`).hidden = otra !== cual;
     document.querySelector(`.menu button[data-pestana="${otra}"]`)
       ?.classList.toggle("activo", otra === cual);
@@ -504,6 +540,7 @@ function irA(cual) {
   location.hash = cual;
   if (cual === "logs") cargarRegistro();
   if (cual === "comandos") cargarComandos();
+  if (cual === "permisos") cargarPermisos();
   if (cual === "plugins") cargarPlugins();
   if (cual === "stats") dibujar();
 }
@@ -779,6 +816,61 @@ async function alternarComando(nombre) {
     cargarComandos();
   } catch (error) { avisar(error.message, true); cargarComandos(); }
 }
+
+/* ---------------- permisos ---------------- */
+let NIVELES_PERMISO = [];
+let PERMISOS_ULTIMOS = [];
+
+async function cargarPermisos() {
+  try {
+    const d = await api("/api/permisos");
+    NIVELES_PERMISO = d.niveles || [];
+    PERMISOS_ULTIMOS = d.comandos || [];
+    pintarPermisos();
+  } catch (error) {
+    $("tabla-permisos").innerHTML = `<div class="vacio">${escapar(error.message)}</div>`;
+  }
+}
+
+function pintarPermisos() {
+  const filtro = ($("buscar-permiso").value || "").toLowerCase().trim();
+  const lista = PERMISOS_ULTIMOS.filter((c) => !filtro || c.nombre.includes(filtro));
+  const cabecera = NIVELES_PERMISO.map((n) => `<div>${n.marca} ${escapar(n.nombre)}</div>`).join("");
+  $("tabla-permisos").innerHTML =
+    `<div class="fila-permiso cabeza"><div>Comando</div>${cabecera}</div>` +
+    lista.map((c) => {
+      const celdas = NIVELES_PERMISO.map((n) => {
+        const puede = c.nivel <= n.valor;
+        const activo = c.nivel === n.valor;
+        return `<button class="nivel ${puede ? "si" : "no"} ${activo ? "activo" : ""}"
+          title="${escapar(n.nombre)}: ${puede ? "sí" : "no"} puede"
+          onclick="ponerPermiso('${escapar(c.nombre)}', ${n.valor})">${puede ? "SÍ" : "NO"}</button>`;
+      }).join("");
+      return `<div class="fila-permiso"><div class="nombre-comando" title="/${escapar(c.nombre)}">/${escapar(c.nombre)}</div>${celdas}</div>`;
+    }).join("") || '<div class="vacio">Ningún comando coincide.</div>';
+}
+
+async function ponerPermiso(nombre, nivel) {
+  try {
+    const d = await api("/api/permisos", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ comando: nombre, nivel }),
+    });
+    avisar(d.mensaje || "Listo.");
+    cargarPermisos();
+  } catch (error) { avisar(error.message, true); }
+}
+
+async function reiniciarPermisos() {
+  try {
+    const d = await api("/api/permisos/reiniciar", { method: "POST" });
+    avisar(d.mensaje || "Listo.");
+    cargarPermisos();
+  } catch (error) { avisar(error.message, true); }
+}
+
+$("buscar-permiso").addEventListener("input", pintarPermisos);
 
 /* ---------------- plugins ---------------- */
 async function cargarPlugins() {
