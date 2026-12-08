@@ -244,9 +244,13 @@ class Ventana:
             self.valores[clave] = valor
             if clave == "ping":
                 valor.pack(anchor="w", padx=14)
-                detalle = tk.Label(caja, text="", font=(FUENTE, 7), bg=PANEL, fg=TENUE)
-                detalle.pack(anchor="w", padx=14, pady=(0, 10))
-                self.detalles[clave] = detalle
+                lineas = []
+                for _ in range(2):
+                    linea = tk.Label(caja, text="", font=(FUENTE, 7), bg=PANEL, fg=TENUE)
+                    linea.pack(anchor="w", padx=14)
+                    lineas.append(linea)
+                lineas[1].pack_configure(pady=(0, 10))
+                self.detalles[clave] = lineas
             else:
                 valor.pack(anchor="w", padx=14, pady=(0, 11))
 
@@ -1452,24 +1456,27 @@ class Ventana:
         self.valores["miembros"].configure(text=str(datos.get("miembros", 0)))
         self.valores["comandos"].configure(text=str(datos.get("comandos", 0)))
         self.valores["encendido"].configure(text=humano(datos.get("encendido", 0)))
+        red = datos.get("red")
+        principal = red if red is not None else datos.get("ping")
         self.valores["ping"].configure(
-            text=f"{datos.get('ping', 0)} ms" if datos.get("ping") else "—"
+            text=f"{round(principal)} ms" if principal else "—"
         )
-        self.pintar_bucle(datos.get("bucle"))
+        self.pintar_bucle(datos.get("ping"), datos.get("bucle"))
         self.pintar_servidores(datos.get("servidores", []))
 
         self.arrancando = False
         self.prender(self.boton_arrancar, False)
 
-    def pintar_bucle(self, bucle):
-        etiqueta = self.detalles.get("ping")
-        if etiqueta is None:
+    def pintar_bucle(self, ping, bucle):
+        lineas = self.detalles.get("ping")
+        if not lineas:
             return
+        lineas[0].configure(text=f"latido {round(ping)} ms" if ping else "")
         if bucle is None:
-            etiqueta.configure(text="", fg=TENUE)
+            lineas[1].configure(text="", fg=TENUE)
             return
         color = ROJO if bucle >= 100 else (AMARILLO if bucle >= 40 else VERDE)
-        etiqueta.configure(text=f"bucle {bucle:.0f} ms", fg=color)
+        lineas[1].configure(text=f"bucle {bucle:.0f} ms", fg=color)
 
     def pintar_servidores(self, servidores: list) -> None:
         while len(self.chips) < len(servidores):

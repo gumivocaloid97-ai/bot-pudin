@@ -33,6 +33,7 @@ pudin.py
 diagnostico.py
 limpiar.py
 latencia.py
+red.py
 ia.py
 ver_logs.py
 empaquetar_registros.py

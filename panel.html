@@ -616,7 +616,7 @@ function pintarEstado(d) {
   $("k-uptime").textContent = duracion(d.encendido);
   $("k-desde").textContent = d.desde ? `desde ${d.desde}` : "";
   $("chip-uptime").textContent = `en línea ${duracion(d.encendido)}`;
-  $("chip-ping").textContent = `${Math.round(d.ping || 0)} ms · bucle ${Math.round(d.bucle || 0)} ms`;
+  $("chip-ping").textContent = `${Math.round(d.red ?? d.ping ?? 0)} ms · bucle ${Math.round(d.bucle || 0)} ms`;
 
   const musica = d.musica || {};
   const chipMusica = $("chip-musica");
@@ -631,7 +631,7 @@ function pintarEstado(d) {
   }
   $("s-uptime").textContent = duracion(d.encendido);
   $("s-desde").textContent = d.desde ? `desde ${d.desde}` : "";
-  $("s-ping").textContent = `${Math.round(d.ping || 0)} ms`;
+  $("s-ping").textContent = `${Math.round(d.red ?? d.ping ?? 0)} ms`;
 
   const casilla = $("mantenimiento");
   if (document.activeElement !== casilla) casilla.checked = mantenimiento;
