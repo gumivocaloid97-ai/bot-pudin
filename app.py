@@ -222,6 +222,7 @@ class Ventana:
         tarjetas = tk.Frame(envuelto, bg=FONDO)
         tarjetas.pack(fill="x")
         self.valores: dict[str, tk.Label] = {}
+        self.detalles: dict[str, tk.Label] = {}
         for columna, (clave, rotulo) in enumerate(
             (
                 ("servidores", "SERVIDORES"),
@@ -240,8 +241,14 @@ class Ventana:
                 anchor="w", padx=14, pady=(11, 0)
             )
             valor = tk.Label(caja, text="—", font=(FUENTE, 17, "bold"), bg=PANEL, fg=TEXTO)
-            valor.pack(anchor="w", padx=14, pady=(0, 11))
             self.valores[clave] = valor
+            if clave == "ping":
+                valor.pack(anchor="w", padx=14)
+                detalle = tk.Label(caja, text="", font=(FUENTE, 7), bg=PANEL, fg=TENUE)
+                detalle.pack(anchor="w", padx=14, pady=(0, 10))
+                self.detalles[clave] = detalle
+            else:
+                valor.pack(anchor="w", padx=14, pady=(0, 11))
 
         self.servidores = tk.Frame(envuelto, bg=FONDO)
         self.servidores.pack(fill="x", pady=(12, 0))
@@ -1448,10 +1455,21 @@ class Ventana:
         self.valores["ping"].configure(
             text=f"{datos.get('ping', 0)} ms" if datos.get("ping") else "—"
         )
+        self.pintar_bucle(datos.get("bucle"))
         self.pintar_servidores(datos.get("servidores", []))
 
         self.arrancando = False
         self.prender(self.boton_arrancar, False)
+
+    def pintar_bucle(self, bucle):
+        etiqueta = self.detalles.get("ping")
+        if etiqueta is None:
+            return
+        if bucle is None:
+            etiqueta.configure(text="", fg=TENUE)
+            return
+        color = ROJO if bucle >= 100 else (AMARILLO if bucle >= 40 else VERDE)
+        etiqueta.configure(text=f"bucle {bucle:.0f} ms", fg=color)
 
     def pintar_servidores(self, servidores: list) -> None:
         while len(self.chips) < len(servidores):
