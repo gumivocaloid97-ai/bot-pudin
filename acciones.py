@@ -14,6 +14,8 @@ resuelven contra los objetos reales del servidor.
 from __future__ import annotations
 
 import logging
+import re
+import unicodedata
 from datetime import timedelta
 
 import discord
@@ -108,7 +110,7 @@ def _ver_permisos(guild, autor, args) -> str:
     nombre = str(args.get("rol", "")).strip()
     rol = _rol(guild, nombre)
     if rol is None:
-        return f"No existe el rol «{nombre}»."
+        return f"No existe el rol «{nombre}». Los que hay: {', '.join(r.name for r in guild.roles if not r.is_default())[:300]}"
     activos = [p.replace("_", " ") for p, valor in rol.permissions if valor]
     if not activos:
         return f"El rol {rol.name} no tiene permisos activos."
@@ -123,9 +125,9 @@ async def _mandar_mensaje(guild, autor, args) -> str:
     texto = str(args.get("texto", "")).strip()
     if not texto:
         return "Falta el texto del mensaje."
-    canal = _canal(guild, nombre)
+    canal = _buscar(list(guild.text_channels), nombre)
     if canal is None:
-        return f"No encontré el canal «{nombre}»."
+        return f"No encontré el canal «{nombre}». Los que hay: {_nombres(guild.text_channels)}"
     if not canal.permissions_for(guild.me).send_messages:
         return f"No puedo escribir en #{canal.name}."
     enviado = await canal.send(
@@ -157,11 +159,9 @@ async def _borrar_mensajes(guild, autor, args) -> str:
     except (TypeError, ValueError):
         cantidad = 50
     cantidad = max(1, min(cantidad, 100))
-    canal = _canal(guild, nombre)
+    canal = _buscar(list(guild.text_channels), nombre)
     if canal is None:
-        return f"No encontré el canal «{nombre}»."
-    if getattr(canal, "type", None) != discord.ChannelType.text:
-        return f"#{canal.name} no es un canal de texto."
+        return f"No encontré el canal «{nombre}». Los que hay: {_nombres(guild.text_channels)}"
     if not canal.permissions_for(guild.me).manage_messages:
         return f"No tengo permiso para borrar mensajes en #{canal.name}."
     borrados = await canal.purge(limit=cantidad, reason=f"pedido por {autor} via IA")
@@ -175,7 +175,7 @@ async def _mover_miembro(guild, autor, args) -> str:
     nombre = str(args.get("canal", "")).strip().lstrip("#")
     canal = _canal_voz(guild, nombre)
     if canal is None:
-        return f"No encontré el canal de voz «{nombre}»."
+        return f"No encontré el canal de voz «{nombre}». Los que hay: {_nombres(guild.voice_channels)}"
     if miembro.voice is None:
         return f"{miembro.display_name} no está en ningún canal de voz."
     await miembro.move_to(canal, reason=f"pedido por {autor} via IA")
@@ -223,50 +223,49 @@ async def _quitar_rol(guild, autor, args) -> str:
 # ---------------------------------------------------------------- ayudantes
 
 
+def _normalizar(texto) -> str:
+    """Deja solo letras, numeros y espacios.
+
+    Los nombres de canal suelen traer emojis, apostrofos o caracteres de ancho
+    cero adelante (Discord los acepta), y comparar el nombre crudo nunca
+    coincide con lo que escribe la persona.
+    """
+    limpio = unicodedata.normalize("NFKD", str(texto or ""))
+    limpio = "".join(c for c in limpio if not unicodedata.combining(c))
+    limpio = re.sub(r"[^\w\s]", " ", limpio)
+    return re.sub(r"\s+", " ", limpio).strip().lower()
+
+
+def _buscar(objetos, nombre, campos=("name",)):
+    """Exacto primero, despues por "contiene". Compara normalizado."""
+    buscado = _normalizar(nombre)
+    if not buscado:
+        return None
+    for objeto in objetos:
+        for campo in campos:
+            if _normalizar(getattr(objeto, campo, "")) == buscado:
+                return objeto
+    for objeto in objetos:
+        for campo in campos:
+            if buscado in _normalizar(getattr(objeto, campo, "")):
+                return objeto
+    return None
+
+
+def _nombres(objetos, tope=20) -> str:
+    return ", ".join(f"#{o.name}" for o in objetos[:tope])
+
+
 def _rol(guild, nombre: str):
-    buscado = (nombre or "").strip().lstrip("@").lower()
-    if not buscado:
-        return None
-    for rol in guild.roles:
-        if rol.name.lower() == buscado:
-            return rol
-    for rol in guild.roles:
-        if buscado in rol.name.lower():
-            return rol
-    return None
-
-
-def _canal(guild, nombre: str):
-    buscado = (nombre or "").strip().lstrip("#").lower()
-    if not buscado:
-        return None
-    for canal in guild.channels:
-        if getattr(canal, "name", "").lower() == buscado:
-            return canal
-    return None
+    return _buscar(list(guild.roles), (nombre or "").lstrip("@"))
 
 
 def _canal_voz(guild, nombre: str):
-    buscado = (nombre or "").strip().lstrip("#").lower()
-    if not buscado:
-        return None
-    for canal in guild.voice_channels:
-        if canal.name.lower() == buscado:
-            return canal
-    return None
+    return _buscar(list(guild.voice_channels), (nombre or "").lstrip("#"))
 
 
 def _miembro(guild, texto: str):
-    buscado = (texto or "").strip().lstrip("@").lower()
-    if not buscado:
-        return None
-    for miembro in guild.members:
-        if miembro.name.lower() == buscado or (miembro.display_name or "").lower() == buscado:
-            return miembro
-    for miembro in guild.members:
-        if buscado in miembro.name.lower() or buscado in (miembro.display_name or "").lower():
-            return miembro
-    return None
+    return _buscar(list(guild.members), (texto or "").lstrip("@"), ("name", "display_name"))
 
 
 def _miembro_y_rol(guild, args):
@@ -275,7 +274,7 @@ def _miembro_y_rol(guild, args):
         return None, None, f"No encontré al miembro «{args.get('miembro')}»."
     rol = _rol(guild, str(args.get("rol", "")))
     if rol is None:
-        return None, None, f"No encontré el rol «{args.get('rol')}»."
+        return None, None, f"No encontré el rol «{args.get('rol')}». Los que hay: {', '.join(r.name for r in guild.roles if not r.is_default())[:300]}"
     if rol.is_default() or rol.managed:
         return None, None, f"El rol {rol.name} no se puede asignar a mano."
     if rol >= guild.me.top_role:
