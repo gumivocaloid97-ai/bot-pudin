@@ -14,6 +14,7 @@ resuelven contra los objetos reales del servidor.
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 
 import discord
 
@@ -26,10 +27,14 @@ Tenés herramientas para mirar y tocar el servidor de Discord. Usalas cuando el
 pedido sea sobre el servidor (roles, canales, miembros, permisos, mensajes).
 
 Reglas:
+- Contestá en el mismo canal donde te hablan. Nunca mandes a nadie a otro canal
+  ni le digas dónde preguntar.
 - Mirá antes de tocar: si te piden cambiar algo, primero usá la herramienta de
   lectura que corresponda y confirmá que existe.
 - Una cosa por vez. No inventes nombres: si no aparece, decilo.
 - Después de actuar, contá en una o dos frases qué hiciste.
+- Si te piden algo para lo que no tenés herramienta, decilo en una sola frase:
+  "eso no lo puedo hacer todavía". No des vueltas ni listes lo que sí podés.
 - Si el pedido no es sobre el servidor, no uses herramientas: contestá normal.
 """
 
@@ -145,6 +150,56 @@ async def _crear_canal(guild, autor, args) -> str:
     return f"Canal {tipo} creado: #{nuevo.name}."
 
 
+async def _borrar_mensajes(guild, autor, args) -> str:
+    nombre = str(args.get("canal", "")).strip().lstrip("#")
+    try:
+        cantidad = int(args.get("cantidad", 50))
+    except (TypeError, ValueError):
+        cantidad = 50
+    cantidad = max(1, min(cantidad, 100))
+    canal = _canal(guild, nombre)
+    if canal is None:
+        return f"No encontré el canal «{nombre}»."
+    if getattr(canal, "type", None) != discord.ChannelType.text:
+        return f"#{canal.name} no es un canal de texto."
+    if not canal.permissions_for(guild.me).manage_messages:
+        return f"No tengo permiso para borrar mensajes en #{canal.name}."
+    borrados = await canal.purge(limit=cantidad, reason=f"pedido por {autor} via IA")
+    return f"Borrados {len(borrados)} mensajes de #{canal.name}."
+
+
+async def _mover_miembro(guild, autor, args) -> str:
+    miembro = _miembro(guild, str(args.get("miembro", "")))
+    if miembro is None:
+        return f"No encontré al miembro «{args.get('miembro')}»."
+    nombre = str(args.get("canal", "")).strip().lstrip("#")
+    canal = _canal_voz(guild, nombre)
+    if canal is None:
+        return f"No encontré el canal de voz «{nombre}»."
+    if miembro.voice is None:
+        return f"{miembro.display_name} no está en ningún canal de voz."
+    await miembro.move_to(canal, reason=f"pedido por {autor} via IA")
+    return f"Moví a {miembro.display_name} a {canal.name}."
+
+
+async def _silenciar(guild, autor, args) -> str:
+    miembro = _miembro(guild, str(args.get("miembro", "")))
+    if miembro is None:
+        return f"No encontré al miembro «{args.get('miembro')}»."
+    if miembro.id == autor.id:
+        return "No te voy a silenciar a vos mismo."
+    if miembro.guild_permissions.administrator:
+        return f"{miembro.display_name} es administrador: no lo puedo silenciar."
+    try:
+        minutos = int(args.get("minutos", 10))
+    except (TypeError, ValueError):
+        minutos = 10
+    minutos = max(1, min(minutos, 1440))
+    hasta = discord.utils.utcnow() + timedelta(minutes=minutos)
+    await miembro.timeout(hasta, reason=f"pedido por {autor} via IA")
+    return f"Silencié a {miembro.display_name} por {minutos} minutos."
+
+
 async def _dar_rol(guild, autor, args) -> str:
     miembro, rol, error = _miembro_y_rol(guild, args)
     if error:
@@ -187,6 +242,16 @@ def _canal(guild, nombre: str):
         return None
     for canal in guild.channels:
         if getattr(canal, "name", "").lower() == buscado:
+            return canal
+    return None
+
+
+def _canal_voz(guild, nombre: str):
+    buscado = (nombre or "").strip().lstrip("#").lower()
+    if not buscado:
+        return None
+    for canal in guild.voice_channels:
+        if canal.name.lower() == buscado:
             return canal
     return None
 
@@ -262,6 +327,27 @@ HERRAMIENTAS = [
         ["nombre"],
     ),
     _esquema(
+        "borrar_mensajes", "Borra los últimos mensajes de un canal de texto.",
+        {
+            "canal": {"type": "string", "description": "Nombre del canal, sin #"},
+            "cantidad": {"type": "integer", "description": "Cuántos borrar (1 a 100)"},
+        },
+        ["canal"],
+    ),
+    _esquema(
+        "mover_miembro", "Mueve a alguien que ya está en voz a otro canal de voz.",
+        {"miembro": {"type": "string"}, "canal": {"type": "string"}},
+        ["miembro", "canal"],
+    ),
+    _esquema(
+        "silenciar", "Silencia (timeout) a un miembro por unos minutos.",
+        {
+            "miembro": {"type": "string"},
+            "minutos": {"type": "integer", "description": "1 a 1440"},
+        },
+        ["miembro"],
+    ),
+    _esquema(
         "dar_rol", "Le da un rol a un miembro.",
         {"miembro": {"type": "string"}, "rol": {"type": "string"}},
         ["miembro", "rol"],
@@ -281,11 +367,17 @@ EJECUTORAS = {
     "ver_permisos": _ver_permisos,
     "mandar_mensaje": _mandar_mensaje,
     "crear_canal": _crear_canal,
+    "borrar_mensajes": _borrar_mensajes,
+    "mover_miembro": _mover_miembro,
+    "silenciar": _silenciar,
     "dar_rol": _dar_rol,
     "quitar_rol": _quitar_rol,
 }
 
-MUTANTES = frozenset({"mandar_mensaje", "crear_canal", "dar_rol", "quitar_rol"})
+MUTANTES = frozenset({
+    "mandar_mensaje", "crear_canal", "dar_rol", "quitar_rol",
+    "borrar_mensajes", "mover_miembro", "silenciar",
+})
 
 
 async def ejecutar(nombre: str, guild, autor, argumentos: dict | None = None) -> str:
