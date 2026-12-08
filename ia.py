@@ -17,6 +17,11 @@ from pathlib import Path
 
 import aiohttp
 
+try:
+    import acciones
+except ModuleNotFoundError:
+    acciones = None
+
 CARPETA = Path(__file__).resolve().parent
 ARCHIVO_CLAVE = CARPETA / "ia_clave.txt"
 ARCHIVO_AJUSTES = CARPETA / "ia.txt"
@@ -373,17 +378,12 @@ async def _disponibles() -> list[str]:
         return []
 
 
-async def _consultar(nombre_modelo: str, mensajes: list[dict]) -> tuple[str, str]:
-    """Un pedido a la IA. Devuelve (resultado, texto).
+async def _pedir(nombre_modelo: str, extra: dict) -> tuple[str, object]:
+    """Un POST a /chat/completions. Devuelve (resultado, datos o detalle).
 
     resultado: ok | clave | saturada | modelo | error | red | rara
     """
-    cuerpo = {
-        "model": nombre_modelo,
-        "messages": mensajes,
-        "temperature": 0.8,
-        "max_tokens": 400,
-    }
+    cuerpo = {"model": nombre_modelo, "temperature": 0.8, **extra}
     cabeceras = {
         "Authorization": f"Bearer {clave()}",
         "Content-Type": "application/json",
@@ -402,7 +402,7 @@ async def _consultar(nombre_modelo: str, mensajes: list[dict]) -> tuple[str, str
                     if r.status in (400, 404) and "model" in texto.lower():
                         return "modelo", texto
                     return "error", texto
-                datos = await r.json()
+                return "ok", await r.json()
     except asyncio.TimeoutError:
         return "red", "tardo demasiado"
     except (aiohttp.ClientError, OSError):
@@ -410,10 +410,114 @@ async def _consultar(nombre_modelo: str, mensajes: list[dict]) -> tuple[str, str
     except ValueError:
         return "rara", "respuesta invalida"
 
+
+async def _consultar(nombre_modelo: str, mensajes: list[dict]) -> tuple[str, str]:
+    """Un pedido a la IA. Devuelve (resultado, texto)."""
+    resultado, datos = await _pedir(nombre_modelo, {"messages": mensajes, "max_tokens": 400})
+    if resultado != "ok":
+        return resultado, datos
     try:
         return "ok", (datos["choices"][0]["message"]["content"] or "").strip()
     except (KeyError, IndexError, TypeError):
         return "rara", "sin texto"
+
+
+async def _consultar_agente(nombre_modelo: str, mensajes: list[dict]) -> tuple[str, dict]:
+    """Igual que _consultar pero con herramientas, y devuelve el mensaje entero."""
+    resultado, datos = await _pedir(nombre_modelo, {
+        "messages": mensajes,
+        "max_tokens": 700,
+        "tools": acciones.HERRAMIENTAS,
+        "tool_choice": "auto",
+    })
+    if resultado != "ok":
+        return resultado, {}
+    try:
+        mensaje = datos["choices"][0]["message"]
+    except (KeyError, IndexError, TypeError):
+        return "rara", {}
+    if not isinstance(mensaje, dict):
+        return "rara", {}
+    return "ok", mensaje
+
+
+async def _candidatos() -> list[str]:
+    """Modelos a probar, en orden: el elegido, el guardado, los de la cuenta."""
+    disponibles = _utiles(await _disponibles())
+    nombres: list[str] = []
+    for nombre in (ajustes().get("modelo"), _modelo_guardado(proveedor()),
+                   *disponibles, *modelos()):
+        if nombre and nombre not in nombres:
+            nombres.append(nombre)
+    return nombres
+
+
+def _error_ia(resultado: str, detalle: str = "") -> str:
+    return {
+        "clave": "La clave de la IA no sirve. Revisá ia_clave.txt.",
+        "saturada": "La IA está saturada ahora. Probá en un rato.",
+        "red": "No pude hablar con la IA (¿sin internet?).",
+        "rara": "La IA contestó algo raro. Probá de nuevo.",
+    }.get(resultado, f"No pude usar la IA.\nÚltimo error: {detalle}")
+
+
+async def responder_con_acciones(pregunta: str, guild, autor, canal: int = 0,
+                                 vueltas: int = 5) -> str:
+    """Como responder(), pero deja que la IA use las herramientas del servidor.
+
+    Solo entra si el autor es administrador de Pudines; si no, contesta como
+    siempre. Las herramientas revalidan el permiso por su cuenta.
+    """
+    pregunta = (pregunta or "").strip()[:1500]
+    if not pregunta:
+        return "Preguntame algo y vemos."
+    if acciones is None or not configurada() or not acciones.puede(autor, guild):
+        return await responder(pregunta, canal)
+
+    mensajes = [
+        {"role": "system", "content": PERSONALIDAD + acciones.INSTRUCCIONES},
+        {"role": "user", "content": pregunta},
+    ]
+    elegido = None
+    for _ in range(max(1, vueltas)):
+        mensaje = None
+        for nombre in ([elegido] if elegido else await _candidatos()):
+            resultado, datos = await _consultar_agente(nombre, mensajes)
+            if resultado == "ok":
+                elegido = nombre
+                mensaje = datos
+                break
+            if resultado in ("clave", "saturada", "red", "rara"):
+                return _error_ia(resultado)
+        if mensaje is None:
+            return _error_ia("error")
+
+        llamadas = mensaje.get("tool_calls") or []
+        if not llamadas:
+            texto = (mensaje.get("content") or "").strip()
+            if canal and texto:
+                _recordar(canal, pregunta, texto)
+            return texto or "Listo."
+
+        mensajes.append({
+            "role": "assistant",
+            "content": mensaje.get("content") or "",
+            "tool_calls": llamadas,
+        })
+        for llamada in llamadas:
+            funcion = (llamada or {}).get("function") or {}
+            nombre = funcion.get("name") or ""
+            try:
+                argumentos = json.loads(funcion.get("arguments") or "{}")
+            except ValueError:
+                argumentos = {}
+            salida = await acciones.ejecutar(nombre, guild, autor, argumentos)
+            mensajes.append({
+                "role": "tool",
+                "tool_call_id": llamada.get("id") or "",
+                "content": salida[:2000],
+            })
+    return "Me quedé dando vueltas con eso. Pedímelo más concreto."
 
 
 async def responder(pregunta: str, canal: int = 0) -> str:
@@ -435,12 +539,7 @@ async def responder(pregunta: str, canal: int = 0) -> str:
 
     # Primero lo que el usuario eligio, despues lo que la cuenta tiene de verdad,
     # y al final la lista de fabrica por si la consulta de modelos falla.
-    disponibles = _utiles(await _disponibles())
-    candidatos: list[str] = []
-    for nombre in (ajustes().get("modelo"), _modelo_guardado(proveedor()),
-                   *disponibles, *modelos()):
-        if nombre and nombre not in candidatos:
-            candidatos.append(nombre)
+    candidatos = await _candidatos()
 
     ultimo = ""
     respuesta = ""

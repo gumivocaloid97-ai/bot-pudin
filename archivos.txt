@@ -34,6 +34,7 @@ diagnostico.py
 limpiar.py
 latencia.py
 red.py
+acciones.py
 ia.py
 ver_logs.py
 empaquetar_registros.py

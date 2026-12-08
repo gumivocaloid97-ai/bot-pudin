@@ -1598,6 +1598,11 @@ async def recibir_miembro(member: discord.Member) -> None:
         log.error("Sin permisos para escribir en %s", canal.name)
 
 
+def _es_admin_ia(autor, guild) -> bool:
+    """El dueño no entra en el tope diario de la IA: paga la cuenta."""
+    return bool(ia is not None and ia.acciones is not None and ia.acciones.puede(autor, guild))
+
+
 async def _charla_ia(message: discord.Message) -> None:
     """Contesta cuando mencionan al bot en el chat."""
     pregunta = message.content or ""
@@ -1608,13 +1613,16 @@ async def _charla_ia(message: discord.Message) -> None:
     if not pregunta:
         await message.reply("¿Qué querés preguntarme?", mention_author=False)
         return
-    permitido, motivo = ia.puede_usar(message.author.id)
-    if not permitido:
-        await message.reply(motivo, mention_author=False)
-        return
+    if not _es_admin_ia(message.author, message.guild):
+        permitido, motivo = ia.puede_usar(message.author.id)
+        if not permitido:
+            await message.reply(motivo, mention_author=False)
+            return
     try:
         async with message.channel.typing():
-            respuesta = await ia.responder(pregunta, canal=message.channel.id)
+            respuesta = await ia.responder_con_acciones(
+                pregunta, message.guild, message.author, canal=message.channel.id
+            )
     except Exception as error:  # noqa: BLE001
         log.error("La IA fallo: %s", error)
         respuesta = "Se me trabó la cabeza. Probá de nuevo."
@@ -3269,12 +3277,15 @@ async def comando_ia(interaction: discord.Interaction, pregunta: str) -> None:
     if ia is None:
         await interaction.response.send_message("La IA no esta disponible.", ephemeral=True)
         return
-    permitido, motivo = ia.puede_usar(interaction.user.id)
-    if not permitido:
-        await interaction.response.send_message(motivo, ephemeral=True)
-        return
+    if not _es_admin_ia(interaction.user, interaction.guild):
+        permitido, motivo = ia.puede_usar(interaction.user.id)
+        if not permitido:
+            await interaction.response.send_message(motivo, ephemeral=True)
+            return
     await interaction.response.defer()
-    respuesta = await ia.responder(pregunta, canal=interaction.channel_id or 0)
+    respuesta = await ia.responder_con_acciones(
+        pregunta, interaction.guild, interaction.user, canal=interaction.channel_id or 0
+    )
     await interaction.followup.send(
         respuesta[:1900], allowed_mentions=discord.AllowedMentions.none()
     )

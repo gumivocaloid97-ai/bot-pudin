@@ -1,0 +1,316 @@
+"""Herramientas que la IA puede usar sobre el servidor.
+
+Tres candados, todos en `ejecutar()`:
+
+1. El servidor tiene que ser Pudines. La Secta del Vicio no se toca.
+2. El que pide tiene que ser administrador de verdad en Discord. No alcanza
+   con que la IA diga que si: el permiso se mira en el autor del mensaje.
+3. Cada herramienta valida sus propios datos antes de tocar nada.
+
+Nunca se confia en el texto que manda el modelo: nombres y argumentos se
+resuelven contra los objetos reales del servidor.
+"""
+
+from __future__ import annotations
+
+import logging
+
+import discord
+
+log = logging.getLogger("pudin")
+
+PUDINES_ID = 1575699459680112721
+
+INSTRUCCIONES = """
+Tenés herramientas para mirar y tocar el servidor de Discord. Usalas cuando el
+pedido sea sobre el servidor (roles, canales, miembros, permisos, mensajes).
+
+Reglas:
+- Mirá antes de tocar: si te piden cambiar algo, primero usá la herramienta de
+  lectura que corresponda y confirmá que existe.
+- Una cosa por vez. No inventes nombres: si no aparece, decilo.
+- Después de actuar, contá en una o dos frases qué hiciste.
+- Si el pedido no es sobre el servidor, no uses herramientas: contestá normal.
+"""
+
+
+def puede(autor, guild) -> bool:
+    """True si este autor puede pedir acciones del servidor."""
+    if guild is None or getattr(guild, "id", None) != PUDINES_ID:
+        return False
+    permisos = getattr(autor, "guild_permissions", None)
+    return bool(permisos is not None and permisos.administrator)
+
+
+# ---------------------------------------------------------------- lectura
+
+
+def _estado_servidor(guild, autor, args) -> str:
+    return (
+        f"{guild.name}: {guild.member_count} miembros, "
+        f"{len(guild.text_channels)} canales de texto, "
+        f"{len(guild.voice_channels)} de voz, "
+        f"{len(guild.roles)} roles, "
+        f"{guild.premium_subscription_count} boosts."
+    )
+
+
+def _listar_roles(guild, autor, args) -> str:
+    filas = []
+    for rol in sorted(guild.roles, key=lambda r: r.position, reverse=True):
+        if rol.is_default():
+            continue
+        marcas = []
+        if rol.permissions.administrator:
+            marcas.append("admin")
+        if rol.hoist:
+            marcas.append("se muestra aparte")
+        extra = f" ({', '.join(marcas)})" if marcas else ""
+        filas.append(f"- {rol.name}: {len(rol.members)} miembros{extra}")
+    return "\n".join(filas[:40]) or "No hay roles."
+
+
+def _listar_canales(guild, autor, args) -> str:
+    tipos = {discord.ChannelType.text: "texto", discord.ChannelType.voice: "voz"}
+    filas = []
+    for canal in guild.channels:
+        tipo = tipos.get(getattr(canal, "type", None))
+        if tipo is None:
+            continue
+        categoria = getattr(canal, "category", None)
+        filas.append(f"- #{canal.name} ({tipo}, {categoria.name if categoria else 'sin categoría'})")
+    return "\n".join(filas[:60]) or "No hay canales."
+
+
+def _buscar_miembro(guild, autor, args) -> str:
+    texto = str(args.get("texto", "")).strip().lower()
+    if not texto:
+        return "Falta el texto a buscar."
+    encontrados = [
+        m for m in guild.members
+        if texto in m.name.lower() or texto in (m.display_name or "").lower()
+    ][:10]
+    if not encontrados:
+        return f"No encontré a nadie que se parezca a «{texto}»."
+    filas = []
+    for miembro in encontrados:
+        roles = [r.name for r in miembro.roles if not r.is_default()][:4]
+        filas.append(f"- {miembro.display_name} (@{miembro.name}): {', '.join(roles) or 'sin roles'}")
+    return "\n".join(filas)
+
+
+def _ver_permisos(guild, autor, args) -> str:
+    nombre = str(args.get("rol", "")).strip()
+    rol = _rol(guild, nombre)
+    if rol is None:
+        return f"No existe el rol «{nombre}»."
+    activos = [p.replace("_", " ") for p, valor in rol.permissions if valor]
+    if not activos:
+        return f"El rol {rol.name} no tiene permisos activos."
+    return f"{rol.name} ({len(rol.members)} miembros): " + ", ".join(activos[:30])
+
+
+# ---------------------------------------------------------------- acciones
+
+
+async def _mandar_mensaje(guild, autor, args) -> str:
+    nombre = str(args.get("canal", "")).strip().lstrip("#")
+    texto = str(args.get("texto", "")).strip()
+    if not texto:
+        return "Falta el texto del mensaje."
+    canal = _canal(guild, nombre)
+    if canal is None:
+        return f"No encontré el canal «{nombre}»."
+    if not canal.permissions_for(guild.me).send_messages:
+        return f"No puedo escribir en #{canal.name}."
+    enviado = await canal.send(
+        texto[:2000], allowed_mentions=discord.AllowedMentions.none()
+    )
+    return f"Mensaje enviado en #{canal.name} (id {enviado.id})."
+
+
+async def _crear_canal(guild, autor, args) -> str:
+    nombre = str(args.get("nombre", "")).strip()
+    tipo = str(args.get("tipo", "texto")).strip().lower()
+    if not nombre:
+        return "Falta el nombre del canal."
+    if tipo not in ("texto", "voz"):
+        return "El tipo tiene que ser 'texto' o 'voz'."
+    if _canal(guild, nombre) is not None:
+        return f"Ya existe un canal con el nombre «{nombre}»."
+    if tipo == "voz":
+        nuevo = await guild.create_voice_channel(nombre[:100])
+    else:
+        nuevo = await guild.create_text_channel(nombre[:100])
+    return f"Canal {tipo} creado: #{nuevo.name}."
+
+
+async def _dar_rol(guild, autor, args) -> str:
+    miembro, rol, error = _miembro_y_rol(guild, args)
+    if error:
+        return error
+    if rol in miembro.roles:
+        return f"{miembro.display_name} ya tiene el rol {rol.name}."
+    await miembro.add_roles(rol, reason=f"pedido por {autor} via IA")
+    return f"Le di el rol {rol.name} a {miembro.display_name}."
+
+
+async def _quitar_rol(guild, autor, args) -> str:
+    miembro, rol, error = _miembro_y_rol(guild, args)
+    if error:
+        return error
+    if rol not in miembro.roles:
+        return f"{miembro.display_name} no tiene el rol {rol.name}."
+    await miembro.remove_roles(rol, reason=f"pedido por {autor} via IA")
+    return f"Le saqué el rol {rol.name} a {miembro.display_name}."
+
+
+# ---------------------------------------------------------------- ayudantes
+
+
+def _rol(guild, nombre: str):
+    buscado = (nombre or "").strip().lstrip("@").lower()
+    if not buscado:
+        return None
+    for rol in guild.roles:
+        if rol.name.lower() == buscado:
+            return rol
+    for rol in guild.roles:
+        if buscado in rol.name.lower():
+            return rol
+    return None
+
+
+def _canal(guild, nombre: str):
+    buscado = (nombre or "").strip().lstrip("#").lower()
+    if not buscado:
+        return None
+    for canal in guild.channels:
+        if getattr(canal, "name", "").lower() == buscado:
+            return canal
+    return None
+
+
+def _miembro(guild, texto: str):
+    buscado = (texto or "").strip().lstrip("@").lower()
+    if not buscado:
+        return None
+    for miembro in guild.members:
+        if miembro.name.lower() == buscado or (miembro.display_name or "").lower() == buscado:
+            return miembro
+    for miembro in guild.members:
+        if buscado in miembro.name.lower() or buscado in (miembro.display_name or "").lower():
+            return miembro
+    return None
+
+
+def _miembro_y_rol(guild, args):
+    miembro = _miembro(guild, str(args.get("miembro", "")))
+    if miembro is None:
+        return None, None, f"No encontré al miembro «{args.get('miembro')}»."
+    rol = _rol(guild, str(args.get("rol", "")))
+    if rol is None:
+        return None, None, f"No encontré el rol «{args.get('rol')}»."
+    if rol.is_default() or rol.managed:
+        return None, None, f"El rol {rol.name} no se puede asignar a mano."
+    if rol >= guild.me.top_role:
+        return None, None, f"No puedo tocar el rol {rol.name}: está por encima mío."
+    return miembro, rol, None
+
+
+def _esquema(nombre: str, descripcion: str, propiedades: dict, obligatorios: list[str]) -> dict:
+    return {
+        "type": "function",
+        "function": {
+            "name": nombre,
+            "description": descripcion,
+            "parameters": {
+                "type": "object",
+                "properties": propiedades,
+                "required": obligatorios,
+            },
+        },
+    }
+
+
+HERRAMIENTAS = [
+    _esquema("estado_servidor", "Resumen del servidor: miembros, canales, roles, boosts.", {}, []),
+    _esquema("listar_roles", "Lista los roles con cuántos miembros tiene cada uno.", {}, []),
+    _esquema("listar_canales", "Lista los canales con su tipo y categoría.", {}, []),
+    _esquema(
+        "buscar_miembro", "Busca miembros por nombre o apodo.",
+        {"texto": {"type": "string", "description": "Parte del nombre o apodo"}}, ["texto"],
+    ),
+    _esquema(
+        "ver_permisos", "Muestra los permisos activos de un rol.",
+        {"rol": {"type": "string", "description": "Nombre del rol"}}, ["rol"],
+    ),
+    _esquema(
+        "mandar_mensaje", "Manda un mensaje a un canal de texto.",
+        {
+            "canal": {"type": "string", "description": "Nombre del canal, sin #"},
+            "texto": {"type": "string", "description": "Contenido del mensaje"},
+        },
+        ["canal", "texto"],
+    ),
+    _esquema(
+        "crear_canal", "Crea un canal de texto o de voz.",
+        {
+            "nombre": {"type": "string"},
+            "tipo": {"type": "string", "enum": ["texto", "voz"]},
+        },
+        ["nombre"],
+    ),
+    _esquema(
+        "dar_rol", "Le da un rol a un miembro.",
+        {"miembro": {"type": "string"}, "rol": {"type": "string"}},
+        ["miembro", "rol"],
+    ),
+    _esquema(
+        "quitar_rol", "Le saca un rol a un miembro.",
+        {"miembro": {"type": "string"}, "rol": {"type": "string"}},
+        ["miembro", "rol"],
+    ),
+]
+
+EJECUTORAS = {
+    "estado_servidor": _estado_servidor,
+    "listar_roles": _listar_roles,
+    "listar_canales": _listar_canales,
+    "buscar_miembro": _buscar_miembro,
+    "ver_permisos": _ver_permisos,
+    "mandar_mensaje": _mandar_mensaje,
+    "crear_canal": _crear_canal,
+    "dar_rol": _dar_rol,
+    "quitar_rol": _quitar_rol,
+}
+
+MUTANTES = frozenset({"mandar_mensaje", "crear_canal", "dar_rol", "quitar_rol"})
+
+
+async def ejecutar(nombre: str, guild, autor, argumentos: dict | None = None) -> str:
+    """Corre una herramienta. Devuelve texto para que lo lea el modelo."""
+    if not puede(autor, guild):
+        log.warning("IA: %s pidió %s sin ser admin de Pudines", autor, nombre)
+        return "No autorizado: solo un administrador de Pudines puede hacer esto."
+
+    ejecutora = EJECUTORAS.get(nombre)
+    if ejecutora is None:
+        return f"No existe la herramienta «{nombre}»."
+
+    argumentos = argumentos if isinstance(argumentos, dict) else {}
+    if nombre in MUTANTES:
+        log.info("IA: %s ejecuta %s %s", autor, nombre, argumentos)
+
+    try:
+        resultado = ejecutora(guild, autor, argumentos)
+        if hasattr(resultado, "__await__"):
+            resultado = await resultado
+        return str(resultado)[:2000]
+    except discord.Forbidden:
+        return f"Discord no me dejó hacer {nombre}: me faltan permisos."
+    except discord.HTTPException as error:
+        return f"Discord rechazó {nombre}: {error.text or error.status}."
+    except Exception as error:  # noqa: BLE001
+        log.error("IA: falló %s: %s", nombre, error)
+        return f"Falló {nombre}: {error}"
