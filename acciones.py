@@ -162,10 +162,93 @@ async def _borrar_mensajes(guild, autor, args) -> str:
     canal = _buscar(list(guild.text_channels), nombre)
     if canal is None:
         return f"No encontré el canal «{nombre}». Los que hay: {_nombres(guild.text_channels)}"
-    if not canal.permissions_for(guild.me).manage_messages:
-        return f"No tengo permiso para borrar mensajes en #{canal.name}."
-    borrados = await canal.purge(limit=cantidad, reason=f"pedido por {autor} via IA")
+
+    permisos = canal.permissions_for(guild.me)
+    faltan = [
+        etiqueta for etiqueta, ok in (
+            ("Ver el canal", permisos.view_channel),
+            ("Leer el historial", permisos.read_message_history),
+            ("Borrar mensajes", permisos.manage_messages),
+        ) if not ok
+    ]
+    if faltan:
+        return (
+            f"No puedo borrar en #{canal.name}: me falta «{', '.join(faltan)}». "
+            "Se arregla en Discord: Ajustes del servidor > Roles > el rol del bot, "
+            "o los permisos de ese canal."
+        )
+
+    motivo = f"pedido por {autor} via IA"
+    try:
+        borrados = await canal.purge(limit=cantidad, reason=motivo)
+    except discord.HTTPException as error:
+        # el borrado masivo no acepta mensajes de mas de 14 dias: de a uno
+        borrados = []
+        async for mensaje in canal.history(limit=cantidad):
+            try:
+                await mensaje.delete()
+                borrados.append(mensaje)
+            except discord.HTTPException:
+                continue
+        if not borrados:
+            return f"Discord no me dejó borrar en #{canal.name}: {error.text or error.status}."
     return f"Borrados {len(borrados)} mensajes de #{canal.name}."
+
+
+async def _renombrar_canal(guild, autor, args) -> str:
+    nombre = str(args.get("canal", "")).strip().lstrip("#")
+    nuevo = _nombre_limpio(args.get("nuevo", ""))
+    canal = _buscar(list(guild.channels), nombre)
+    if canal is None:
+        return f"No encontré el canal «{nombre}»."
+    if not nuevo:
+        return "El nombre nuevo quedó vacío: pasame letras."
+    if nuevo == canal.name:
+        return f"#{canal.name} ya se llama así."
+    antes = canal.name
+    await canal.edit(name=nuevo, reason=f"pedido por {autor} via IA")
+    return f"#{antes} ahora se llama #{nuevo}."
+
+
+async def _limpiar_nombres(guild, autor, args) -> str:
+    cambios = []
+    fallas = []
+    for canal in guild.channels:
+        antes = canal.name
+        limpio = _nombre_limpio(antes)
+        if not limpio or limpio == antes:
+            continue
+        try:
+            await canal.edit(name=limpio, reason=f"pedido por {autor} via IA")
+            cambios.append(f"{antes} -> {limpio}")
+        except discord.HTTPException as error:
+            fallas.append(f"{antes}: {error.status}")
+    if not cambios and not fallas:
+        return "Los nombres ya estaban limpios."
+    partes = [f"Renombré {len(cambios)} canales."]
+    if cambios:
+        partes.append("; ".join(cambios[:20]))
+    if fallas:
+        partes.append(f"Fallaron {len(fallas)}: " + "; ".join(fallas[:10]))
+    return " ".join(partes)
+
+
+async def _diagnostico_canal(guild, autor, args) -> str:
+    nombre = str(args.get("canal", "")).strip().lstrip("#")
+    canal = _buscar(list(guild.text_channels), nombre)
+    if canal is None:
+        return f"No encontré el canal «{nombre}». Los que hay: {_nombres(guild.text_channels)}"
+    permisos = canal.permissions_for(guild.me)
+    claves = [
+        ("ver el canal", permisos.view_channel),
+        ("leer historial", permisos.read_message_history),
+        ("borrar mensajes", permisos.manage_messages),
+        ("mandar mensajes", permisos.send_messages),
+        ("gestionar canales", permisos.manage_channels),
+        ("mencionar a todos", permisos.mention_everyone),
+    ]
+    estado = ", ".join(f"{'sí' if ok else 'NO'} {nombre_p}" for nombre_p, ok in claves)
+    return f"En #{canal.name}: {estado}."
 
 
 async def _mover_miembro(guild, autor, args) -> str:
@@ -252,6 +335,19 @@ def _buscar(objetos, nombre, campos=("name",)):
     return None
 
 
+def _nombre_limpio(nombre) -> str:
+    """Nombre de canal sin emojis, caracteres invisibles ni apostrofos.
+
+    Discord ya pasa espacios a guiones y todo a minusculas al renombrar, asi
+    que dejamos el nombre listo para que quede igual que lo que se ve.
+    """
+    limpio = unicodedata.normalize("NFC", str(nombre or ""))
+    limpio = "".join(c for c in limpio if unicodedata.category(c)[0] not in ("C", "S"))
+    limpio = re.sub(r"[^\w\s-]", "", limpio)
+    limpio = re.sub(r"[\s_]+", "-", limpio).strip("-").lower()
+    return limpio[:100]
+
+
 def _nombres(objetos, tope=20) -> str:
     return ", ".join(f"#{o.name}" for o in objetos[:tope])
 
@@ -334,6 +430,20 @@ HERRAMIENTAS = [
         ["canal"],
     ),
     _esquema(
+        "renombrar_canal", "Cambia el nombre de un canal, dejándolo limpio.",
+        {"canal": {"type": "string"}, "nuevo": {"type": "string"}},
+        ["canal", "nuevo"],
+    ),
+    _esquema(
+        "limpiar_nombres",
+        "Saca emojis, apóstrofos y caracteres invisibles del nombre de TODOS los canales.",
+        {}, [],
+    ),
+    _esquema(
+        "diagnostico_canal", "Muestra qué permisos tiene el bot en un canal.",
+        {"canal": {"type": "string"}}, ["canal"],
+    ),
+    _esquema(
         "mover_miembro", "Mueve a alguien que ya está en voz a otro canal de voz.",
         {"miembro": {"type": "string"}, "canal": {"type": "string"}},
         ["miembro", "canal"],
@@ -367,6 +477,9 @@ EJECUTORAS = {
     "mandar_mensaje": _mandar_mensaje,
     "crear_canal": _crear_canal,
     "borrar_mensajes": _borrar_mensajes,
+    "renombrar_canal": _renombrar_canal,
+    "limpiar_nombres": _limpiar_nombres,
+    "diagnostico_canal": _diagnostico_canal,
     "mover_miembro": _mover_miembro,
     "silenciar": _silenciar,
     "dar_rol": _dar_rol,
@@ -376,6 +489,7 @@ EJECUTORAS = {
 MUTANTES = frozenset({
     "mandar_mensaje", "crear_canal", "dar_rol", "quitar_rol",
     "borrar_mensajes", "mover_miembro", "silenciar",
+    "renombrar_canal", "limpiar_nombres",
 })
 
 
