@@ -277,6 +277,7 @@ class Ventana:
         self.boton_invitacion = self.boton(gestos, "Copiar invitación", self.copiar_invitacion)
         self.boton_movil = self.boton(gestos, "Panel en el móvil", self.alternar_movil)
         self.boton_permisos = self.boton(gestos, "Permisos", self.abrir_permisos)
+        self.boton_procesos = self.boton(gestos, "Qué come la CPU", self.abrir_procesos)
 
         caja_opciones = tk.Frame(envuelto, bg=PANEL, highlightbackground=BORDE, highlightthickness=1)
         caja_opciones.pack(fill="x", pady=(0, 14))
@@ -330,6 +331,145 @@ class Ventana:
         )
         boton.pack(side="left", padx=(0, 8))
         return boton
+
+    # ---------- que come la cpu ----------
+
+    def abrir_procesos(self) -> None:
+        """Ventana con los procesos que mas CPU estan usando ahora.
+
+        Sirve para saber de una si el que traba la musica es ffmpeg (el filtro
+        de audio), el propio bot, o algo ajeno como el antivirus.
+        """
+        abierta = getattr(self, "_ventana_procesos", None)
+        if abierta is not None:
+            try:
+                if abierta.winfo_exists():
+                    abierta.lift()
+                    abierta.focus_force()
+                    return
+            except tk.TclError:
+                pass
+
+        ventana = tk.Toplevel(self.raiz)
+        self._ventana_procesos = ventana
+        self._vivo_procesos = True
+        ventana.title("Qué come la CPU · Bot Pudin")
+        ventana.geometry("660x470")
+        ventana.minsize(560, 380)
+        ventana.configure(bg=FONDO)
+        ventana.transient(self.raiz)
+
+        tk.Label(
+            ventana, text="Qué está comiendo la CPU", font=(FUENTE, 14, "bold"),
+            bg=FONDO, fg=TEXTO, anchor="w",
+        ).pack(fill="x", padx=18, pady=(16, 2))
+        tk.Label(
+            ventana,
+            text="Se actualiza solo cada 3 segundos. Si ves ffmpeg arriba mientras suena "
+                 "música, es el filtro de audio. Si ves el bot, es la IA o las descargas.",
+            font=(FUENTE, 9), bg=FONDO, fg=TENUE, anchor="w", justify="left", wraplength=620,
+        ).pack(fill="x", padx=18, pady=(0, 6))
+
+        self._resumen_procesos = tk.Label(
+            ventana, text="Midiendo…", font=(FUENTE, 9, "bold"), bg=FONDO, fg=TENUE, anchor="w",
+        )
+        self._resumen_procesos.pack(fill="x", padx=18, pady=(0, 10))
+
+        marco = tk.Frame(ventana, bg=PANEL, highlightbackground=BORDE, highlightthickness=1)
+        marco.pack(fill="both", expand=True, padx=18, pady=(0, 16))
+        interior = tk.Frame(marco, bg=PANEL)
+        interior.pack(fill="both", expand=True, padx=10, pady=8)
+
+        encabezado = tk.Frame(interior, bg=PANEL)
+        encabezado.pack(fill="x", pady=(0, 4))
+        encabezado.columnconfigure(0, weight=1)
+        for texto, columna, ancho, pegado in (
+            ("PROCESO", 0, 0, "w"), ("CPU", 1, 8, "e"), ("RAM", 2, 10, "e")
+        ):
+            tk.Label(
+                encabezado, text=texto, font=(FUENTE, 7, "bold"), bg=PANEL, fg=TENUE,
+                anchor=pegado, width=ancho,
+            ).grid(row=0, column=columna, sticky="ew")
+
+        filas_ui = []
+        for _ in range(10):
+            fila = tk.Frame(interior, bg=PANEL)
+            fila.pack(fill="x", pady=1)
+            fila.columnconfigure(0, weight=1)
+            nombre = tk.Label(fila, text="", font=("Consolas", 9), bg=PANEL, fg=TEXTO, anchor="w")
+            nombre.grid(row=0, column=0, sticky="ew")
+            cpu = tk.Label(fila, text="", font=(FUENTE, 9, "bold"), bg=PANEL, fg=TEXTO, width=8, anchor="e")
+            cpu.grid(row=0, column=1, sticky="e")
+            ram = tk.Label(fila, text="", font=(FUENTE, 9), bg=PANEL, fg=TENUE, width=10, anchor="e")
+            ram.grid(row=0, column=2, sticky="e")
+            filas_ui.append((nombre, cpu, ram))
+
+        def pintar(datos: dict) -> None:
+            if not self._vivo_procesos:
+                return
+            lista = datos.get("procesos") or []
+            nucleos = datos.get("nucleos") or 1
+            total = datos.get("total")
+            if total is None:
+                self._resumen_procesos.configure(text="Sin datos todavía.", fg=TENUE)
+            else:
+                color = ROJO if total >= 80 else (AMARILLO if total >= 50 else VERDE)
+                self._resumen_procesos.configure(
+                    text=f"Máquina al {total:.0f}% · {nucleos} núcleos", fg=color
+                )
+            for indice, (etiqueta, cpu, ram) in enumerate(filas_ui):
+                if indice >= len(lista):
+                    etiqueta.configure(text="")
+                    cpu.configure(text="")
+                    ram.configure(text="")
+                    continue
+                fila = lista[indice]
+                etiqueta.configure(text=f"{fila['nombre']}  ({fila['pid']})")
+                valor = round(fila["cpu"])
+                cpu.configure(
+                    text=f"{valor}%",
+                    fg=ROJO if valor >= 60 else (AMARILLO if valor >= 25 else VERDE),
+                )
+                ram.configure(text=f"{fila['ram_mb']:.0f} MB")
+
+        # Tkinter no se puede tocar desde otro hilo: el que mide deja el
+        # resultado en la cola y el hilo principal lo pinta.
+        cola: queue.Queue[dict] = queue.Queue()
+
+        def traer() -> None:
+            try:
+                cola.put(pedir("/api/procesos", espera=8.0))
+            except (urllib.error.URLError, OSError, ValueError):
+                cola.put({})
+
+        def drenar() -> None:
+            try:
+                while True:
+                    pintar(cola.get_nowait())
+            except queue.Empty:
+                pass
+            if self._vivo_procesos:
+                try:
+                    ventana.after(400, drenar)
+                except tk.TclError:
+                    pass
+
+        def ciclo() -> None:
+            if not self._vivo_procesos:
+                return
+            threading.Thread(target=traer, daemon=True).start()
+            try:
+                ventana.after(3000, ciclo)
+            except tk.TclError:
+                pass
+
+        def cerrar() -> None:
+            self._vivo_procesos = False
+            ventana.destroy()
+
+        ventana.protocol("WM_DELETE_WINDOW", cerrar)
+        ciclo()
+        drenar()
 
     # ---------- permisos ----------
 

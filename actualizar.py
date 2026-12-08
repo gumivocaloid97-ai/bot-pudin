@@ -19,7 +19,7 @@ ARCHIVOS = tuple(dict.fromkeys((
     "vigilancia.py", "donaciones.py", "comunidad.py", "tickets.py",
     "colores.py", "edad.py", "radio.py", "supervisor.py", "inicio.py",
     "bandeja.py", "icono.png",
-    "panel.py", "panel.html", "app.py", "pudin.py",
+    "panel.py", "panel.html", "procesos.py", "app.py", "pudin.py",
     "diagnostico.py", "limpiar.py", "latencia.py", "ia.py", "ver_logs.py",
     "empaquetar_registros.py",
     "BotPudin.exe",

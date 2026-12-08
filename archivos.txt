@@ -27,6 +27,7 @@ bandeja.py
 icono.png
 panel.py
 panel.html
+procesos.py
 app.py
 pudin.py
 diagnostico.py

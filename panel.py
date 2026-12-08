@@ -112,6 +112,11 @@ try:
 except ModuleNotFoundError:
     permisos = None
 
+try:
+    import procesos
+except ModuleNotFoundError:
+    procesos = None
+
 # El control de bots es solo de Pudines: La Secta del Vicio no se toca.
 PUDINES_ID = 1575699459680112721
 
@@ -1097,6 +1102,24 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
         log.info("Permisos de comandos: vueltos a los del codigo")
         return web.json_response({"mensaje": "Listo, todos los permisos volvieron a como vienen."})
 
+    async def ver_procesos(_peticion):
+        """Que proceso esta comiendo la maquina ahora mismo.
+
+        Se corre en un hilo aparte: medir tarda medio segundo y no queremos
+        frenar el bot mientras espera.
+        """
+        if procesos is None:
+            return web.json_response({"mensaje": "Falta procesos.py.", "procesos": []}, status=500)
+        try:
+            lista = await asyncio.get_running_loop().run_in_executor(None, procesos.top, 10)
+        except Exception as error:  # noqa: BLE001
+            log.warning("No pude leer los procesos: %s", error)
+            return web.json_response({"mensaje": f"No pude leer: {error}", "procesos": []}, status=500)
+        total = round(sum(fila["cpu"] for fila in lista), 1)
+        return web.json_response(
+            {"procesos": lista, "total": total, "nucleos": procesos.NUCLEOS}
+        )
+
     async def crear_comando(peticion):
         """Arma un comando nuevo escribiendo un plugin en comandos/."""
         if permisos is None:
@@ -1313,6 +1336,7 @@ async def iniciar(cliente, arbol=None, recargar_plugins=None, reproductores=None
     aplicacion.router.add_post("/api/permisos", cambiar_permiso)
     aplicacion.router.add_post("/api/permisos/reiniciar", reiniciar_permisos)
     aplicacion.router.add_post("/api/comandos/nuevo", crear_comando)
+    aplicacion.router.add_get("/api/procesos", ver_procesos)
     aplicacion.router.add_post("/api/mantenimiento", mantenimiento)
     aplicacion.router.add_post("/api/recargar", recargar)
     aplicacion.router.add_post("/api/comandos", alternar_comando)

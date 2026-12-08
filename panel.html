@@ -187,6 +187,14 @@
     border-color:var(--verde)}
   #form-comando textarea{resize:vertical;min-height:72px}
   #form-comando select{width:auto;cursor:pointer}
+  .lista-procesos .fila-proceso{display:grid;grid-template-columns:1fr 70px 90px;gap:10px;
+    align-items:center;padding:6px 4px;border-bottom:1px solid var(--borde);font-size:13px}
+  .lista-procesos .fila-proceso:last-child{border-bottom:0}
+  .lista-procesos .nombre-proceso{font-family:ui-monospace,Consolas,monospace;font-size:12px;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .lista-procesos .cpu-proceso{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+  .lista-procesos .ram-proceso{text-align:right;color:var(--tenue);
+    font-variant-numeric:tabular-nums}
   .chip-nuevo{font-size:9px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
     color:var(--caramelo);border:1px solid rgba(246,196,138,.4);border-radius:999px;
     padding:1px 6px;margin-left:8px;vertical-align:middle}
@@ -412,6 +420,16 @@
           <div class="numero" id="s-uptime">—</div><div class="pie" id="s-desde">&nbsp;</div></div>
       </div>
       <div class="caja">
+        <h2>Qué está comiendo la CPU</h2>
+        <div class="pie" style="margin-bottom:10px">
+          Si ves ffmpeg arriba mientras suena música, es el filtro de audio.
+          Se actualiza solo cada 3 segundos mientras estés en esta pestaña.
+        </div>
+        <div id="procesos-lista" class="lista-procesos">
+          <div class="pie">Midiendo…</div>
+        </div>
+      </div>
+      <div class="caja">
         <h2>Latencia · últimos 2 minutos</h2>
         <canvas id="grafico" width="900" height="130"></canvas>
       </div>
@@ -566,7 +584,12 @@ function irA(cual) {
   if (cual === "comandos") cargarComandos();
   if (cual === "permisos") cargarPermisos();
   if (cual === "plugins") cargarPlugins();
-  if (cual === "stats") dibujar();
+  clearInterval(temporizadorProcesos);
+  if (cual === "stats") {
+    dibujar();
+    cargarProcesos();
+    temporizadorProcesos = setInterval(cargarProcesos, 3000);
+  }
 }
 document.querySelectorAll(".menu button").forEach((boton) =>
   boton.addEventListener("click", () => irA(boton.dataset.pestana)));
@@ -652,6 +675,40 @@ async function metricas() {
 }
 
 /* ---------------- grafico ---------------- */
+let temporizadorProcesos = null;
+
+async function cargarProcesos() {
+  const caja = $("procesos-lista");
+  if (!caja || $("pestana-stats").hidden) return;
+  try {
+    const datos = await api("/api/procesos");
+    const lista = datos.procesos || [];
+    if (!lista.length) {
+      caja.innerHTML = '<div class="pie">Sin datos.</div>';
+      return;
+    }
+    const color = (valor) =>
+      valor >= 60 ? "var(--rojo,#e5484d)" : valor >= 25 ? "var(--amarillo,#f5a623)" : "var(--verde,#3ddc97)";
+    const filas = lista.map((fila) => `
+      <div class="fila-proceso">
+        <span class="nombre-proceso">${escapar(fila.nombre)}
+          <span style="color:var(--tenue)">(${fila.pid})</span></span>
+        <span class="cpu-proceso" style="color:${color(Math.round(fila.cpu))}">${Math.round(fila.cpu)}%</span>
+        <span class="ram-proceso">${Math.round(fila.ram_mb)} MB</span>
+      </div>`);
+    const total = Math.round(datos.total || 0);
+    filas.unshift(
+      `<div class="fila-proceso"><span class="nombre-proceso" style="color:var(--tenue)">
+        Máquina · ${datos.nucleos || 1} núcleos</span>
+       <span class="cpu-proceso" style="color:${color(total)}">${total}%</span>
+       <span class="ram-proceso"></span></div>`
+    );
+    caja.innerHTML = filas.join("");
+  } catch (error) {
+    caja.innerHTML = `<div class="pie">${escapar(error.message)}</div>`;
+  }
+}
+
 function dibujar() {
   const lienzo = $("grafico");
   if (!lienzo || $("pestana-stats").hidden) return;
