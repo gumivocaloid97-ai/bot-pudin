@@ -35,6 +35,8 @@ Reglas:
   lectura que corresponda y confirmá que existe.
 - Una cosa por vez. No inventes nombres: si no aparece, decilo.
 - Después de actuar, contá en una o dos frases qué hiciste.
+- Los canales de voz también tienen chat: si te piden borrar o mandar mensajes
+  en uno, se puede igual que en un canal de texto.
 - Si te piden algo para lo que no tenés herramienta, decilo en una sola frase:
   "eso no lo puedo hacer todavía". No des vueltas ni listes lo que sí podés.
 - Si el pedido no es sobre el servidor, no uses herramientas: contestá normal.
@@ -125,9 +127,9 @@ async def _mandar_mensaje(guild, autor, args) -> str:
     texto = str(args.get("texto", "")).strip()
     if not texto:
         return "Falta el texto del mensaje."
-    canal = _buscar(list(guild.text_channels), nombre)
+    canal = _buscar(_canales_chat(guild), nombre)
     if canal is None:
-        return f"No encontré el canal «{nombre}». Los que hay: {_nombres(guild.text_channels)}"
+        return f"No encontré el canal «{nombre}». Los que hay: {_nombres(_canales_chat(guild))}"
     if not canal.permissions_for(guild.me).send_messages:
         return f"No puedo escribir en #{canal.name}."
     enviado = await canal.send(
@@ -159,9 +161,9 @@ async def _borrar_mensajes(guild, autor, args) -> str:
     except (TypeError, ValueError):
         cantidad = 50
     cantidad = max(1, min(cantidad, 100))
-    canal = _buscar(list(guild.text_channels), nombre)
+    canal = _buscar(_canales_chat(guild), nombre)
     if canal is None:
-        return f"No encontré el canal «{nombre}». Los que hay: {_nombres(guild.text_channels)}"
+        return f"No encontré el canal «{nombre}». Los que hay: {_nombres(_canales_chat(guild))}"
 
     permisos = canal.permissions_for(guild.me)
     faltan = [
@@ -235,9 +237,9 @@ async def _limpiar_nombres(guild, autor, args) -> str:
 
 async def _diagnostico_canal(guild, autor, args) -> str:
     nombre = str(args.get("canal", "")).strip().lstrip("#")
-    canal = _buscar(list(guild.text_channels), nombre)
+    canal = _buscar(_canales_chat(guild), nombre)
     if canal is None:
-        return f"No encontré el canal «{nombre}». Los que hay: {_nombres(guild.text_channels)}"
+        return f"No encontré el canal «{nombre}». Los que hay: {_nombres(_canales_chat(guild))}"
     permisos = canal.permissions_for(guild.me)
     claves = [
         ("ver el canal", permisos.view_channel),
@@ -346,6 +348,18 @@ def _nombre_limpio(nombre) -> str:
     limpio = re.sub(r"[^\w\s-]", "", limpio)
     limpio = re.sub(r"[\s_]+", "-", limpio).strip("-").lower()
     return limpio[:100]
+
+
+def _canales_chat(guild) -> list:
+    """Canales con chat: texto, voz y escenario.
+
+    Los canales de voz de Discord tienen su propio chat, y la gente escribe ahi
+    todo el tiempo. Dejarlos afuera hacia que "sala de espera" no existiera.
+    """
+    canales = list(guild.text_channels)
+    for extra in (getattr(guild, "voice_channels", []), getattr(guild, "stage_channels", [])):
+        canales.extend(extra)
+    return canales
 
 
 def _nombres(objetos, tope=20) -> str:
