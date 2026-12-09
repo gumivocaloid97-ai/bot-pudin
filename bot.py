@@ -1626,11 +1626,19 @@ async def _charla_ia(message: discord.Message) -> None:
     except Exception as error:  # noqa: BLE001
         log.error("La IA fallo: %s", error)
         respuesta = "Se me trabó la cabeza. Probá de nuevo."
-    await message.reply(
-        respuesta[:1900],
-        mention_author=False,
-        allowed_mentions=discord.AllowedMentions.none(),
-    )
+    cuerpo = respuesta[:1900]
+    try:
+        await message.reply(
+            cuerpo,
+            mention_author=False,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+    except discord.HTTPException:
+        # La accion pedida puede haber borrado el mensaje al que ibamos a
+        # responder (ej: "borra los ultimos 100"), y ahi la cita ya no existe.
+        await message.channel.send(
+            cuerpo, allowed_mentions=discord.AllowedMentions.none()
+        )
 
 
 @client.event
