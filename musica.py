@@ -962,8 +962,12 @@ class Reproductor:
             log.info("La musica sigue sonando en %s: no reconecto", self.canal_voz)
             return
         pista = self.actual
+        posicion = self._transcurrido()
         self.actual = None
         if pista is not None:
+            # Mover el bot no tiene que reiniciar el tema: retomo donde iba.
+            if posicion > 1.0:
+                pista.desde = posicion
             self.cola.appendleft(pista)
         for intento in range(1, 4):
             try:
