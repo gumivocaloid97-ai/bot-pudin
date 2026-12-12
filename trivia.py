@@ -21,6 +21,7 @@ log = logging.getLogger("pudin.trivia")
 
 CARPETA = Path(__file__).resolve().parent
 SEGUNDOS = 15
+ESPERA_BORRADO = 30
 PUNTOS = (3, 2, 1)
 MAXIMO = 40
 
@@ -253,13 +254,23 @@ class Ronda:
 
 
 class Partida:
-    def __init__(self, canal: discord.abc.Messageable, voz, preguntas: list[Pregunta]) -> None:
+    def __init__(
+        self,
+        canal: discord.abc.Messageable,
+        voz,
+        preguntas: list[Pregunta],
+        borrar: bool = True,
+        espera: int = ESPERA_BORRADO,
+    ) -> None:
         self.canal = canal
         self.voz = voz
         self.preguntas = preguntas
         self.jugadores: dict[int, Jugador] = {}
         self.activa = True
         self.ultima_ronda: "Ronda | None" = None
+        self.borrar = borrar
+        self.espera = espera
+        self.mensajes: list = []
 
     def jugador(self, quien) -> Jugador:
         jugador = self.jugadores.get(quien.id)
@@ -285,6 +296,7 @@ class Partida:
                 allowed_mentions=discord.AllowedMentions.none(),
             )
             ronda.mensaje = aviso
+            self.mensajes.append(aviso)
             frase = pregunta.texto.strip()
             if not frase.endswith(("?", "!", ".", "…")):
                 frase += "."
@@ -317,7 +329,10 @@ class Partida:
     async def tabla(self) -> None:
         self.activa = False
         if not self.jugadores:
-            await self.canal.send("Nadie jugó. La próxima será.")
+            final = await self.canal.send("Nadie jugó. La próxima será.")
+            self.mensajes.append(final)
+            if self.borrar:
+                asyncio.create_task(self.limpiar())
             return
         orden = sorted(self.jugadores.values(), key=lambda j: (-j.puntos, -j.aciertos))
         lineas = []
@@ -325,11 +340,25 @@ class Partida:
         for posicion, jugador in enumerate(orden[:10], 1):
             marca = medallas[posicion - 1] if posicion <= 3 else f"{posicion}."
             lineas.append(f"{marca} **{jugador.nombre}** — {jugador.puntos} pts ({jugador.aciertos} aciertos)")
-        await self.canal.send(
+        final = await self.canal.send(
             "🏁 **Fin de la trivia**\n" + "\n".join(lineas),
             allowed_mentions=discord.AllowedMentions.none(),
         )
+        self.mensajes.append(final)
         await hablar(self.voz, f"Fin de la trivia. Gana {orden[0].nombre} con {orden[0].puntos} puntos.")
+        if self.borrar:
+            asyncio.create_task(self.limpiar())
+
+    async def limpiar(self) -> None:
+        """Borra todo lo que dejo la partida. Deja la tabla un rato para leerla."""
+        if self.espera > 0:
+            await asyncio.sleep(self.espera)
+        for mensaje in reversed(self.mensajes):
+            try:
+                await mensaje.delete()
+            except Exception:  # noqa: BLE001
+                pass
+        self.mensajes.clear()
 
 
 TEMARIOS = ("mezcla", "musica", "anime", "deporte", "argentina", "general")

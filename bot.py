@@ -1880,6 +1880,7 @@ _trivias_activas: dict[int, object] = {}
 @app_commands.describe(
     preguntas="Cuantas preguntas (1 a 20)",
     temario="De que son las preguntas",
+    borrar="Borrar los mensajes al terminar",
 )
 @app_commands.choices(
     temario=[
@@ -1892,7 +1893,10 @@ _trivias_activas: dict[int, object] = {}
     ]
 )
 async def comando_trivia(
-    interaction: discord.Interaction, preguntas: int = 10, temario: str = "mezcla"
+    interaction: discord.Interaction,
+    preguntas: int = 10,
+    temario: str = "mezcla",
+    borrar: bool = True,
 ) -> None:
     if trivia is None:
         await interaction.response.send_message("Falta trivia.py.", ephemeral=True)
@@ -1928,7 +1932,9 @@ async def comando_trivia(
             return
 
     preguntas = max(1, min(preguntas, 20))
-    partida = trivia.Partida(interaction.channel, voz, trivia.armar(preguntas, temario))
+    partida = trivia.Partida(
+        interaction.channel, voz, trivia.armar(preguntas, temario), borrar=borrar
+    )
     nombre_temario = {
         "mezcla": "temas mezclados",
         "musica": "música",
@@ -1945,9 +1951,11 @@ async def comando_trivia(
     else:
         aviso = ""
     donde = f" Escucha en {voz.channel.name}." if voz.channel is not None else ""
-    await interaction.followup.send(
+    arranque = await interaction.followup.send(
         f"{aviso}Arranca la trivia: {preguntas} preguntas de {nombre_temario}.{donde}"
     )
+    if borrar:
+        partida.mensajes.append(arranque)
     try:
         await partida.correr()
     except Exception as error:  # noqa: BLE001
