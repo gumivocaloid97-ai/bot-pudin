@@ -3746,6 +3746,12 @@ if __name__ == "__main__":
         actualizar.reiniciar()
     if actualizar.buscar():
         actualizar.reiniciar()
+
+    # Windows: el ProactorEventLoop rompe el socket de voz al reconectar
+    # (OSError WinError 10038). SelectorEventLoop no. El proceso del bot no usa
+    # asyncio.create_subprocess_*, asi que no perdemos nada.
+    if sys.platform == "win32":
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     salud.iniciar()
     try:
         client.run(leer_token(), log_handler=None)

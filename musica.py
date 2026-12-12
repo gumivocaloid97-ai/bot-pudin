@@ -931,10 +931,18 @@ class Reproductor:
         async with self._candado:
             existente = discord.utils.get(self.client.voice_clients, guild=canal.guild)
             if existente is not None:
-                if existente.is_connected() and existente.channel and existente.channel.id != canal.id:
-                    await existente.move_to(canal)
-                self.voz = existente
-                return existente
+                if existente.is_connected():
+                    if existente.channel and existente.channel.id != canal.id:
+                        await existente.move_to(canal)
+                    self.voz = existente
+                    return existente
+                # Quedo un cliente muerto: si no lo sacamos, Discord cierra la
+                # conexion nueva con 4006 (sesion duplicada).
+                try:
+                    await existente.disconnect(force=True)
+                except Exception:
+                    pass
+                self.voz = None
             self.voz = await canal.connect(self_deaf=True, timeout=30.0, reconnect=True)
             return self.voz
 
@@ -946,11 +954,16 @@ class Reproductor:
         self.actual = None
         if pista is not None:
             self.cola.appendleft(pista)
-        try:
-            await self.asegurar_conexion(self.canal_voz)
-            await self._avanzar()
-        except Exception as error:
-            log.error("No pude volver al canal de voz: %s", error)
+        for intento in range(1, 4):
+            try:
+                await self.asegurar_conexion(self.canal_voz)
+                await self._avanzar()
+                return
+            except Exception as error:
+                log.error("No pude volver al canal de voz (intento %s de 3): %s", intento, error)
+                if intento < 3:
+                    await asyncio.sleep(4.0 * intento)
+        log.error("Me rendi: no pude volver a %s", self.canal_voz)
 
     def _anotar_seguido(self) -> None:
         """Anota por donde va cada 15 s: si el bot se reinicia, sigue ahi."""
