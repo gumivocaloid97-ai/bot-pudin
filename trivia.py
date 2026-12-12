@@ -30,49 +30,95 @@ class Pregunta:
     texto: str
     opciones: list[str]
     correcta: int
+    temario: str = "general"
 
 
 PREGUNTAS: list[Pregunta] = [
-    Pregunta("¿Quién canta «Ella y Yo»?", ["Don Omar", "Bad Bunny", "Maluma", "Romeo Santos"], 0),
-    Pregunta("¿Cuántas cuerdas tiene una guitarra clásica?", ["4", "5", "6", "7"], 2),
-    Pregunta("¿Qué país ganó el Mundial 2022?", ["Brasil", "Francia", "Argentina", "Alemania"], 2),
-    Pregunta("¿Quién compuso «La Cumparsita»?", ["Carlos Gardel", "Gerardo Matos Rodríguez", "Astor Piazzolla", "Piazzolla"], 1),
+    # --- musica ---
+    Pregunta("¿Quién canta «Ella y Yo»?", ["Don Omar", "Bad Bunny", "Maluma", "Romeo Santos"], 0, "musica"),
+    Pregunta("¿Cuántas cuerdas tiene una guitarra clásica?", ["4", "5", "6", "7"], 2, "musica"),
+    Pregunta("¿Quién compuso «La Cumparsita»?", ["Carlos Gardel", "Gerardo Matos Rodríguez", "Astor Piazzolla", "Enrique Santos"], 1, "musica"),
+    Pregunta("¿Qué instrumento toca Gustavo Cerati en «De Música Ligera»?", ["Batería", "Guitarra", "Bajo", "Teclado"], 1, "musica"),
+    Pregunta("¿Qué banda canta «Bohemian Rhapsody»?", ["The Beatles", "Queen", "Led Zeppelin", "Pink Floyd"], 1, "musica"),
+    Pregunta("¿Quién canta «Despacito» junto a Daddy Yankee?", ["Enrique Iglesias", "Luis Fonsi", "Ricky Martin", "Maluma"], 1, "musica"),
+    Pregunta("¿Qué grupo argentino canta «Costumbres Argentinas»?", ["Los Fabulosos Cadillacs", "Los Abuelos de la Nada", "Soda Stereo", "Patricio Rey"], 1, "musica"),
+    Pregunta("¿Cuántas notas tiene una escala mayor?", ["5", "6", "7", "8"], 2, "musica"),
+    Pregunta("¿Quién es el «Rey del Pop»?", ["Elvis Presley", "Michael Jackson", "Prince", "Freddie Mercury"], 1, "musica"),
+    Pregunta("¿Qué artista canta «Bad Bunny»?", ["Benito Martínez", "J Balvin", "Anuel AA", "Ozuna"], 0, "musica"),
+    # --- anime ---
+    Pregunta("¿Quién es el protagonista de «Naruto»?", ["Sasuke", "Naruto Uzumaki", "Kakashi", "Itachi"], 1, "anime"),
+    Pregunta("¿Cómo se llama el capitán de los Sombrero de Paja?", ["Zoro", "Sanji", "Monkey D. Luffy", "Ace"], 2, "anime"),
+    Pregunta("¿Qué anime tiene a Goku como protagonista?", ["One Piece", "Dragon Ball", "Bleach", "Naruto"], 1, "anime"),
+    Pregunta("¿Quién es el «Rey de los Piratas» en One Piece?", ["Shanks", "Barbablanca", "Gol D. Roger", "Kaido"], 2, "anime"),
+    Pregunta("¿Cómo se llama el shinigami que acompaña a Light en Death Note?", ["Rem", "Ryuk", "Sidoh", "Gelus"], 1, "anime"),
+    Pregunta("¿Qué anime trata de alquimistas que buscan la Piedra Filosofal?", ["Bleach", "Fullmetal Alchemist", "Steins Gate", "Evangelion"], 1, "anime"),
+    Pregunta("¿Cómo se llama el titán de Eren en Attack on Titan?", ["Titán Colosal", "Titán Acorazado", "Titán de Ataque", "Titán Hembra"], 2, "anime"),
+    Pregunta("¿Quién es el protagonista de «My Hero Academia»?", ["Bakugo", "Izuku Midoriya", "Todoroki", "All Might"], 1, "anime"),
+    Pregunta("¿Cómo se llama el demonio zorro de Naruto?", ["Shukaku", "Kurama", "Gyuki", "Matatabi"], 1, "anime"),
+    Pregunta("¿Qué anime tiene a Tanjiro como protagonista?", ["Jujutsu Kaisen", "Demon Slayer", "Chainsaw Man", "Tokyo Ghoul"], 1, "anime"),
+    Pregunta("¿Cómo se llama el espadachín de pelo verde en One Piece?", ["Sanji", "Usopp", "Zoro", "Brook"], 2, "anime"),
+    Pregunta("¿En qué anime aparece el «Kamehameha»?", ["Dragon Ball", "Yu Yu Hakusho", "Saint Seiya", "Ranma"], 0, "anime"),
+    Pregunta("¿Cómo se llama la organización de villanos de My Hero Academia?", ["Akatsuki", "Liga de Villanos", "Escuadrón Oscuro", "Los Siete"], 1, "anime"),
+    Pregunta("¿Quién es el héroe de «One Punch Man»?", ["Genos", "Saitama", "King", "Silver Fang"], 1, "anime"),
+    Pregunta("¿Cómo se llama el hermano de Edward en Fullmetal Alchemist?", ["Alphonse", "Roy", "Winry", "Hohenheim"], 0, "anime"),
+    Pregunta("¿Qué anime tiene a los Titanes comiendo humanos?", ["Attack on Titan", "Berserk", "Claymore", "Terra Formars"], 0, "anime"),
+    Pregunta("¿Quién es el rival de Naruto en su equipo 7?", ["Kakashi", "Sasuke Uchiha", "Sakura", "Neji"], 1, "anime"),
+    Pregunta("¿Qué fruta comió Luffy?", ["Mera Mera", "Gomu Gomu", "Hito Hito", "Bara Bara"], 1, "anime"),
+    Pregunta("¿Cómo se llama el protagonista de «Jujutsu Kaisen»?", ["Yuji Itadori", "Megumi", "Gojo", "Sukuna"], 0, "anime"),
+    Pregunta("¿Qué anime es conocido por el «Bankai»?", ["Naruto", "Bleach", "Fairy Tail", "Black Clover"], 1, "anime"),
+    # --- deporte ---
+    Pregunta("¿Qué país ganó el Mundial 2022?", ["Brasil", "Francia", "Argentina", "Alemania"], 2, "deporte"),
+    Pregunta("¿Cuántos jugadores tiene un equipo de fútbol en cancha?", ["9", "10", "11", "12"], 2, "deporte"),
+    Pregunta("¿Qué selección ganó la primera Copa del Mundo?", ["Brasil", "Uruguay", "Italia", "Argentina"], 1, "deporte"),
+    Pregunta("¿Cuántos minutos dura un partido de fútbol reglamentario?", ["80", "90", "100", "120"], 1, "deporte"),
+    Pregunta("¿Quién es el máximo goleador histórico del fútbol argentino?", ["Messi", "Batistuta", "Maradona", "Kempes"], 0, "deporte"),
+    Pregunta("¿En qué deporte se usa un «smash»?", ["Tenis", "Básquet", "Vóley", "Handball"], 0, "deporte"),
+    Pregunta("¿Cuántos anillos ganó Michael Jordan?", ["4", "5", "6", "7"], 2, "deporte"),
+    Pregunta("¿Cada cuántos años se juega el Mundial de fútbol?", ["2", "3", "4", "5"], 2, "deporte"),
+    Pregunta("¿Qué país ganó el Mundial 2023 de básquet?", ["EE.UU.", "Alemania", "España", "Serbia"], 1, "deporte"),
+    Pregunta("¿En qué club jugó Maradona en Italia?", ["Milan", "Juventus", "Napoli", "Roma"], 2, "deporte"),
+    # --- argentina ---
+    Pregunta("¿Qué significa «Pudines» en este servidor?", ["Una marca de flan", "El apodo de la comunidad", "Un tipo de música", "Un juego"], 1, "argentina"),
+    Pregunta("¿Qué animal es el símbolo de Argentina en el escudo?", ["Cóndor", "Sol", "Puma", "Yaguareté"], 0, "argentina"),
+    Pregunta("¿Cuál es el río más caudaloso de Argentina?", ["Paraná", "Salado", "Uruguay", "Colorado"], 0, "argentina"),
+    Pregunta("¿Cuál es la montaña más alta de Argentina?", ["Aconcagua", "Cerro Torre", "Fitz Roy", "Lanín"], 0, "argentina"),
+    Pregunta("¿Qué provincia argentina es famosa por el vino?", ["Córdoba", "Mendoza", "Salta", "Jujuy"], 1, "argentina"),
+    Pregunta("¿Qué se toma en el mate?", ["Té", "Café", "Yerba mate", "Chocolate"], 2, "argentina"),
+    Pregunta("¿Cuál es la capital de Argentina?", ["Rosario", "Córdoba", "Buenos Aires", "La Plata"], 2, "argentina"),
+    Pregunta("¿Qué comida es típica argentina?", ["Tacos", "Empanadas", "Sushi", "Paella"], 1, "argentina"),
+    Pregunta("¿Qué día se celebra el Día de la Independencia?", ["9 de julio", "25 de mayo", "20 de junio", "12 de octubre"], 0, "argentina"),
+    Pregunta("¿Qué equipo de fútbol es conocido como «la Academia»?", ["Boca", "River", "Racing", "Independiente"], 2, "argentina"),
+    # --- general ---
     Pregunta("¿Cuál es el río más caudaloso del mundo?", ["Nilo", "Amazonas", "Paraná", "Misisipi"], 1),
     Pregunta("¿En qué año cayó el muro de Berlín?", ["1985", "1989", "1991", "1993"], 1),
     Pregunta("¿Qué planeta es conocido como el planeta rojo?", ["Venus", "Júpiter", "Marte", "Mercurio"], 2),
     Pregunta("¿Quién escribió «Cien años de soledad»?", ["Borges", "Cortázar", "García Márquez", "Vargas Llosa"], 2),
-    Pregunta("¿Cuántos jugadores tiene un equipo de fútbol en cancha?", ["9", "10", "11", "12"], 2),
     Pregunta("¿Cuál es el animal terrestre más rápido?", ["León", "Guepardo", "Antílope", "Caballo"], 1),
-    Pregunta("¿Qué instrumento toca Gustavo Cerati en «De Música Ligera»?", ["Batería", "Guitarra", "Bajo", "Teclado"], 1),
     Pregunta("¿Cuál es la capital de Australia?", ["Sídney", "Melbourne", "Canberra", "Perth"], 2),
     Pregunta("¿Qué gas respiramos principalmente?", ["Oxígeno", "Nitrógeno", "Hidrógeno", "Helio"], 1),
     Pregunta("¿Quién pintó la Mona Lisa?", ["Miguel Ángel", "Rafael", "Da Vinci", "Botticelli"], 2),
     Pregunta("¿Cuántos colores tiene el arcoíris según la tradición?", ["5", "6", "7", "8"], 2),
-    Pregunta("¿Qué significa «Pudines» en este servidor?", ["Una marca de flan", "El apodo de la comunidad", "Un tipo de música", "Un juego"], 1),
     Pregunta("¿Cuál es el océano más grande?", ["Atlántico", "Índico", "Pacífico", "Ártico"], 2),
-    Pregunta("¿Qué banda canta «Bohemian Rhapsody»?", ["The Beatles", "Queen", "Led Zeppelin", "Pink Floyd"], 1),
     Pregunta("¿Cuántos huesos tiene el cuerpo humano adulto?", ["186", "206", "226", "246"], 1),
     Pregunta("¿Cuál es el país más grande del mundo?", ["China", "Canadá", "Rusia", "EE.UU."], 2),
     Pregunta("¿Qué moneda se usa en Japón?", ["Yuan", "Won", "Yen", "Ringgit"], 2),
     Pregunta("¿Quién dirigió «El Padrino»?", ["Scorsese", "Coppola", "Spielberg", "Tarantino"], 1),
     Pregunta("¿Cuál es el metal más abundante en la corteza terrestre?", ["Hierro", "Aluminio", "Cobre", "Oro"], 1),
     Pregunta("¿Cuántos lados tiene un hexágono?", ["5", "6", "7", "8"], 1),
-    Pregunta("¿Qué selección ganó la primera Copa del Mundo?", ["Brasil", "Uruguay", "Italia", "Argentina"], 1),
-    Pregunta("¿Quién canta «Despacito» junto a Daddy Yankee?", ["Enrique Iglesias", "Luis Fonsi", "Ricky Martin", "Maluma"], 1),
     Pregunta("¿Cuál es el desierto más grande del mundo?", ["Sahara", "Gobi", "Antártico", "Atacama"], 2),
     Pregunta("¿En qué continente está Egipto?", ["Asia", "África", "Europa", "Oceanía"], 1),
-    Pregunta("¿Qué animal es el símbolo de Argentina en el escudo?", ["Cóndor", "Sol", "Puma", "Yaguareté"], 0),
-    Pregunta("¿Cuántos minutos dura un partido de fútbol reglamentario?", ["80", "90", "100", "120"], 1),
     Pregunta("¿Quién escribió «El principito»?", ["Saint-Exupéry", "Verne", "Hugo", "Camus"], 0),
     Pregunta("¿Cuál es el hueso más largo del cuerpo humano?", ["Tibia", "Fémur", "Húmero", "Peroné"], 1),
     Pregunta("¿Qué red social nació primero?", ["Facebook", "Twitter", "YouTube", "Instagram"], 0),
     Pregunta("¿Cuál es la montaña más alta del mundo?", ["K2", "Everest", "Aconcagua", "Kilimanjaro"], 1),
-    Pregunta("¿Quién es el máximo goleador histórico del fútbol argentino?", ["Messi", "Batistuta", "Maradona", "Kempes"], 0),
     Pregunta("¿Qué idioma se habla en Brasil?", ["Español", "Portugués", "Italiano", "Francés"], 1),
     Pregunta("¿Cuántos corazones tiene un pulpo?", ["1", "2", "3", "4"], 2),
     Pregunta("¿Qué película ganó el Óscar a mejor película en 2023?", ["Oppenheimer", "Barbie", "Todo en todas partes", "Los Fabelman"], 0),
     Pregunta("¿Cuál es la velocidad de la luz aproximada?", ["300 km/s", "3.000 km/s", "300.000 km/s", "3.000.000 km/s"], 2),
-    Pregunta("¿Qué grupo argentino canta «Costumbres Argentinas»?", ["Los Fabulosos Cadillacs", "Los Abuelos de la Nada", "Soda Stereo", "Patricio Rey"], 1),
+    Pregunta("¿Qué órgano bombea la sangre?", ["Pulmón", "Hígado", "Corazón", "Riñón"], 2),
+    Pregunta("¿Cuántos continentes hay?", ["5", "6", "7", "8"], 2),
+    Pregunta("¿Qué país inventó el papel?", ["Egipto", "China", "Grecia", "India"], 1),
+    Pregunta("¿Cuál es el ave más grande del mundo?", ["Águila", "Avestruz", "Cóndor", "Albatros"], 1),
 ]
 
 
@@ -95,6 +141,11 @@ def _decir(texto: str) -> Path | None:
             "Add-Type -AssemblyName System.Speech; "
             "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
             "$s.Rate = 1; "
+            "try { "
+            "$es = $s.GetInstalledVoices() | Where-Object { $_.Enabled -and "
+            "$_.VoiceInfo.Culture.TwoLetterISOLanguageName -eq 'es' } | Select-Object -First 1; "
+            "if ($es) { $s.SelectVoice($es.VoiceInfo.Name) } "
+            "} catch { }; "
             f"$s.SetOutputToWaveFile('{salida}'); "
             f"$s.Speak((Get-Content -Raw -Encoding UTF8 '{entrada}')); "
             "$s.Dispose()"
@@ -234,7 +285,13 @@ class Partida:
                 allowed_mentions=discord.AllowedMentions.none(),
             )
             ronda.mensaje = aviso
-            await hablar(self.voz, f"Pregunta {numero}. {pregunta.texto}")
+            frase = pregunta.texto.strip()
+            if not frase.endswith(("?", "!", ".", "…")):
+                frase += "."
+            dicho = f"Pregunta {numero}. {frase} "
+            for posicion, opcion in enumerate(pregunta.opciones, 1):
+                dicho += f"Opción {posicion}: {opcion}. "
+            await hablar(self.voz, dicho)
             try:
                 await asyncio.wait_for(ronda.terminada.wait(), timeout=SEGUNDOS)
             except asyncio.TimeoutError:
@@ -275,6 +332,23 @@ class Partida:
         await hablar(self.voz, f"Fin de la trivia. Gana {orden[0].nombre} con {orden[0].puntos} puntos.")
 
 
-def armar(cantidad: int = 10) -> list[Pregunta]:
+TEMARIOS = ("mezcla", "musica", "anime", "deporte", "argentina", "general")
+
+
+def armar(cantidad: int = 10, temario: str = "mezcla") -> list[Pregunta]:
+    """Devuelve preguntas del temario pedido. Si no alcanzan, completa con otras."""
     cantidad = max(1, min(cantidad, MAXIMO))
-    return random.sample(PREGUNTAS, min(cantidad, len(PREGUNTAS)))
+    temario = (temario or "mezcla").strip().lower()
+    if temario in ("música", "musica"):
+        temario = "musica"
+    if temario not in TEMARIOS:
+        temario = "mezcla"
+    if temario == "mezcla":
+        return random.sample(PREGUNTAS, min(cantidad, len(PREGUNTAS)))
+    elegidas = [p for p in PREGUNTAS if p.temario == temario]
+    random.shuffle(elegidas)
+    if len(elegidas) >= cantidad:
+        return elegidas[:cantidad]
+    resto = [p for p in PREGUNTAS if p.temario != temario]
+    random.shuffle(resto)
+    return (elegidas + resto)[:cantidad]

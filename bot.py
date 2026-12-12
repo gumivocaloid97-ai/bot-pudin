@@ -1877,8 +1877,23 @@ _trivias_activas: dict[int, object] = {}
 
 
 @tree.command(name="trivia", description="Arranca una trivia en el canal de voz")
-@app_commands.describe(preguntas="Cuantas preguntas (1 a 20)")
-async def comando_trivia(interaction: discord.Interaction, preguntas: int = 10) -> None:
+@app_commands.describe(
+    preguntas="Cuantas preguntas (1 a 20)",
+    temario="De que son las preguntas",
+)
+@app_commands.choices(
+    temario=[
+        app_commands.Choice(name="Mezcla", value="mezcla"),
+        app_commands.Choice(name="Musica", value="musica"),
+        app_commands.Choice(name="Anime", value="anime"),
+        app_commands.Choice(name="Deporte", value="deporte"),
+        app_commands.Choice(name="Argentina", value="argentina"),
+        app_commands.Choice(name="General", value="general"),
+    ]
+)
+async def comando_trivia(
+    interaction: discord.Interaction, preguntas: int = 10, temario: str = "mezcla"
+) -> None:
     if trivia is None:
         await interaction.response.send_message("Falta trivia.py.", ephemeral=True)
         return
@@ -1892,7 +1907,15 @@ async def comando_trivia(interaction: discord.Interaction, preguntas: int = 10) 
 
     voz = guild.voice_client
     preguntas = max(1, min(preguntas, 20))
-    partida = trivia.Partida(interaction.channel, voz, trivia.armar(preguntas))
+    partida = trivia.Partida(interaction.channel, voz, trivia.armar(preguntas, temario))
+    nombre_temario = {
+        "mezcla": "temas mezclados",
+        "musica": "música",
+        "anime": "anime",
+        "deporte": "deporte",
+        "argentina": "Argentina",
+        "general": "cultura general",
+    }.get(temario, "temas mezclados")
     _trivias_activas[guild.id] = partida
 
     if voz is not None and (voz.is_playing() or voz.is_paused()):
@@ -1902,7 +1925,7 @@ async def comando_trivia(interaction: discord.Interaction, preguntas: int = 10) 
         aviso = ""
     donde = f" Escucha en {voz.channel.name}." if voz is not None else " Sin voz: contesta con los botones."
     await interaction.response.send_message(
-        f"{aviso}Arranca la trivia: {preguntas} preguntas.{donde}"
+        f"{aviso}Arranca la trivia: {preguntas} preguntas de {nombre_temario}.{donde}"
     )
     try:
         await partida.correr()
