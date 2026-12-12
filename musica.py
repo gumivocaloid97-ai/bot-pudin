@@ -950,6 +950,17 @@ class Reproductor:
         """Vuelve al canal de voz y retoma el tema que estaba sonando."""
         if self.canal_voz is None:
             return
+        # Si Discord nos movio y el audio nunca se corto, no hay nada que hacer:
+        # cortar aca reiniciaria el tema desde el principio.
+        if (
+            self.voz is not None
+            and self.voz.is_connected()
+            and getattr(self.voz, "channel", None) is not None
+            and self.voz.channel.id == self.canal_voz.id
+            and (self.voz.is_playing() or self.voz.is_paused())
+        ):
+            log.info("La musica sigue sonando en %s: no reconecto", self.canal_voz)
+            return
         pista = self.actual
         self.actual = None
         if pista is not None:

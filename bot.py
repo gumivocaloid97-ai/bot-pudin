@@ -1083,7 +1083,12 @@ async def on_voice_state_update(
     if ahora - _ultima_reconexion.get(member.guild.id, 0.0) < 30.0:
         return
     _ultima_reconexion[member.guild.id] = ahora
-    log.info("Me movieron o me sacaron del canal de voz: vuelvo a %s", rep.canal_voz)
+    if despues.channel is not None:
+        # Me movieron a otro canal a proposito: me quedo ahi, no vuelvo al viejo.
+        log.info("Me movieron a %s: me quedo ahi", despues.channel)
+        rep.canal_voz = despues.channel
+    else:
+        log.info("Me sacaron del canal de voz: vuelvo a %s", rep.canal_voz)
     client.loop.create_task(rep.reconectar())
 
 
