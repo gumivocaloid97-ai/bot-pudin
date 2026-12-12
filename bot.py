@@ -1905,7 +1905,28 @@ async def comando_trivia(
         await interaction.response.send_message("Ya hay una trivia andando.", ephemeral=True)
         return
 
+    # Conectar puede tardar mas de los 3 s que da Discord para responder.
+    await interaction.response.defer()
+
     voz = guild.voice_client
+    entre_solo = voz is None
+    if voz is None:
+        canal_usuario = getattr(getattr(interaction.user, "voice", None), "channel", None)
+        if canal_usuario is None:
+            await interaction.followup.send(
+                "Entra a un canal de voz y pedi la trivia de nuevo.", ephemeral=True
+            )
+            return
+        try:
+            voz = await canal_usuario.connect(self_deaf=True, timeout=30.0)
+        except Exception as error:  # noqa: BLE001
+            log.error("No pude entrar al canal de voz %s: %s", canal_usuario, error)
+            await interaction.followup.send(
+                f"No pude entrar a {canal_usuario.name}. Revisa que tenga permiso de Conectar y Hablar.",
+                ephemeral=True,
+            )
+            return
+
     preguntas = max(1, min(preguntas, 20))
     partida = trivia.Partida(interaction.channel, voz, trivia.armar(preguntas, temario))
     nombre_temario = {
@@ -1918,13 +1939,13 @@ async def comando_trivia(
     }.get(temario, "temas mezclados")
     _trivias_activas[guild.id] = partida
 
-    if voz is not None and (voz.is_playing() or voz.is_paused()):
+    if voz.is_playing() or voz.is_paused():
         voz.stop()
         aviso = "Corte la musica para poder hablar. "
     else:
         aviso = ""
-    donde = f" Escucha en {voz.channel.name}." if voz is not None else " Sin voz: contesta con los botones."
-    await interaction.response.send_message(
+    donde = f" Escucha en {voz.channel.name}." if voz.channel is not None else ""
+    await interaction.followup.send(
         f"{aviso}Arranca la trivia: {preguntas} preguntas de {nombre_temario}.{donde}"
     )
     try:
@@ -1933,6 +1954,12 @@ async def comando_trivia(
         log.error("La trivia se corto: %s", error)
     finally:
         _trivias_activas.pop(guild.id, None)
+        # Si entre solo para la trivia, me voy: no me quedo colgado en el canal.
+        if entre_solo and voz.is_connected() and not voz.is_playing():
+            try:
+                await voz.disconnect(force=True)
+            except Exception:  # noqa: BLE001
+                pass
 
 
 @tree.command(name="donador", description="Da o renueva el rol Donador por un mes")
