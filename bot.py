@@ -894,7 +894,12 @@ async def _refrescar_guias() -> None:
 
 @client.event
 async def on_ready() -> None:
-    log.info("Conectado como %s (%s)", client.user, client.user.id)
+    log.info(
+        "Conectado como %s (%s) - %s",
+        client.user,
+        client.user.id,
+        ia._version() or "version desconocida",
+    )
     if seguridad is not None:
         for aviso in seguridad.revisar(Path(__file__).resolve().parent):
             log.warning("Seguridad: %s", aviso)
