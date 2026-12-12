@@ -20,6 +20,11 @@ import random
 import re
 from pathlib import Path
 
+try:
+    import trivia
+except Exception:  # noqa: BLE001
+    trivia = None
+
 def _tomar_candado(puerto: int = 47777):
     """Una sola copia por PC, tomado ANTES de importar discord.
 
@@ -1866,6 +1871,45 @@ async def comando_sorteo(
             await mensaje.reply(f"🎉 {ganador} ganó **{premio}**.")
     except discord.HTTPException:
         pass
+
+
+_trivias_activas: dict[int, object] = {}
+
+
+@tree.command(name="trivia", description="Arranca una trivia en el canal de voz")
+@app_commands.describe(preguntas="Cuantas preguntas (1 a 20)")
+async def comando_trivia(interaction: discord.Interaction, preguntas: int = 10) -> None:
+    if trivia is None:
+        await interaction.response.send_message("Falta trivia.py.", ephemeral=True)
+        return
+    guild = interaction.guild
+    if guild is None or guild.id != GUILD_ID:
+        await interaction.response.send_message("La trivia no esta habilitada aca.", ephemeral=True)
+        return
+    if guild.id in _trivias_activas:
+        await interaction.response.send_message("Ya hay una trivia andando.", ephemeral=True)
+        return
+
+    voz = guild.voice_client
+    preguntas = max(1, min(preguntas, 20))
+    partida = trivia.Partida(interaction.channel, voz, trivia.armar(preguntas))
+    _trivias_activas[guild.id] = partida
+
+    if voz is not None and (voz.is_playing() or voz.is_paused()):
+        voz.stop()
+        aviso = "Corte la musica para poder hablar. "
+    else:
+        aviso = ""
+    donde = f" Escucha en {voz.channel.name}." if voz is not None else " Sin voz: contesta con los botones."
+    await interaction.response.send_message(
+        f"{aviso}Arranca la trivia: {preguntas} preguntas.{donde}"
+    )
+    try:
+        await partida.correr()
+    except Exception as error:  # noqa: BLE001
+        log.error("La trivia se corto: %s", error)
+    finally:
+        _trivias_activas.pop(guild.id, None)
 
 
 @tree.command(name="donador", description="Da o renueva el rol Donador por un mes")
