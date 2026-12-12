@@ -1881,6 +1881,7 @@ _trivias_activas: dict[int, object] = {}
     preguntas="Cuantas preguntas (1 a 20)",
     temario="De que son las preguntas",
     borrar="Borrar los mensajes al terminar",
+    sala="En que sala de voz jugar (si no, la tuya)",
 )
 @app_commands.choices(
     temario=[
@@ -1897,6 +1898,7 @@ async def comando_trivia(
     preguntas: int = 10,
     temario: str = "mezcla",
     borrar: bool = True,
+    sala: discord.VoiceChannel | None = None,
 ) -> None:
     if trivia is None:
         await interaction.response.send_message("Falta trivia.py.", ephemeral=True)
@@ -1913,20 +1915,33 @@ async def comando_trivia(
     await interaction.response.defer()
 
     voz = guild.voice_client
-    entre_solo = voz is None
-    if voz is None:
-        canal_usuario = getattr(getattr(interaction.user, "voice", None), "channel", None)
-        if canal_usuario is None:
+    destino = sala or getattr(getattr(interaction.user, "voice", None), "channel", None)
+    entre_solo = False
+
+    if voz is not None and destino is not None and voz.channel is not None and voz.channel.id != destino.id:
+        try:
+            await voz.move_to(destino)
+            entre_solo = True
+        except Exception as error:  # noqa: BLE001
+            log.error("No pude moverme a %s: %s", destino, error)
             await interaction.followup.send(
-                "Entra a un canal de voz y pedi la trivia de nuevo.", ephemeral=True
+                f"No pude entrar a {destino.name}. Revisa mis permisos ahi.", ephemeral=True
+            )
+            return
+    elif voz is None:
+        if destino is None:
+            await interaction.followup.send(
+                "Elegi una sala con el campo sala, o entra vos a un canal de voz.",
+                ephemeral=True,
             )
             return
         try:
-            voz = await canal_usuario.connect(self_deaf=True, timeout=30.0)
+            voz = await destino.connect(self_deaf=True, timeout=30.0)
+            entre_solo = True
         except Exception as error:  # noqa: BLE001
-            log.error("No pude entrar al canal de voz %s: %s", canal_usuario, error)
+            log.error("No pude entrar al canal de voz %s: %s", destino, error)
             await interaction.followup.send(
-                f"No pude entrar a {canal_usuario.name}. Revisa que tenga permiso de Conectar y Hablar.",
+                f"No pude entrar a {destino.name}. Revisa que tenga permiso de Conectar y Hablar.",
                 ephemeral=True,
             )
             return
