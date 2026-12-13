@@ -36,6 +36,7 @@ latencia.py
 red.py
 trivia.py
 estado.py
+trivia_bot.py
 acciones.py
 ia.py
 ver_logs.py
