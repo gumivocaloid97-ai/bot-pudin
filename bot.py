@@ -265,24 +265,35 @@ def leer_token_trivia() -> str:
     return os.environ.get("DISCORD_TRIVIA_TOKEN", "").strip()
 
 
-async def _correr_los_dos(token_pudin: str, token_trivia: str) -> None:
-    """Dos clientes en un solo proceso: cada uno con su token y su voz."""
-    import trivia_bot
+_proceso_trivia: subprocess.Popen | None = None
 
-    tarea_trivia = asyncio.create_task(
-        trivia_bot.client.start(token_trivia), name="trivia"
-    )
+
+def _lanzar_bot_trivia() -> None:
+    """Arranca la trivia en un proceso aparte. Si falla, este bot no se entera."""
+    global _proceso_trivia
+    if not leer_token_trivia():
+        return
+    guion = Path(__file__).resolve().parent / "trivia_bot.py"
+    if not guion.exists():
+        log.warning("Hay token de trivia pero falta trivia_bot.py")
+        return
     try:
-        await client.start(token_pudin)
-    finally:
-        if not tarea_trivia.done():
-            await trivia_bot.client.close()
-            tarea_trivia.cancel()
-            try:
-                await tarea_trivia
-            except (asyncio.CancelledError, Exception):  # noqa: BLE001
-                pass
-        await client.close()
+        _proceso_trivia = subprocess.Popen(
+            [sys.executable, str(guion)],
+            cwd=str(guion.parent),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        log.info("Bot de trivia lanzado aparte (pid %s)", _proceso_trivia.pid)
+    except Exception as error:  # noqa: BLE001
+        log.error("No pude lanzar el bot de trivia: %s", error)
+
+
+def _parar_bot_trivia() -> None:
+    if _proceso_trivia is not None and _proceso_trivia.poll() is None:
+        try:
+            _proceso_trivia.terminate()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def leer_token() -> str:
@@ -4219,14 +4230,11 @@ if __name__ == "__main__":
     if sys.platform == "win32":
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     salud.iniciar()
-    token_trivia = leer_token_trivia()
+    if leer_token_trivia():
+        estado.SEPARADOS = True
+        _lanzar_bot_trivia()
     try:
-        if token_trivia:
-            estado.SEPARADOS = True
-            log.info("Bot de trivia activo con su propio token")
-            asyncio.run(_correr_los_dos(leer_token(), token_trivia))
-        else:
-            client.run(leer_token(), log_handler=None)
+        client.run(leer_token(), log_handler=None)
     except discord.PrivilegedIntentsRequired:
         log.warning(
             "El portal de Discord no tiene habilitado Presence Intent: arranco sin el "
@@ -4238,5 +4246,6 @@ if __name__ == "__main__":
             pass
         actualizar.reiniciar()
     finally:
+        _parar_bot_trivia()
         if bandeja is not None:
             bandeja.parar()
