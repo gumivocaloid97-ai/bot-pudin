@@ -40,10 +40,11 @@ def leer_token() -> str:
     )
 
 
+# Sin members ni presences: son privilegiados y hay que habilitarlos a mano en
+# el portal de cada aplicacion. La trivia no los necesita (no mira roles).
 intents = discord.Intents.none()
 intents.guilds = True
 intents.voice_states = True
-intents.members = True
 
 client = discord.Client(intents=intents)
 tree = app_commands.CommandTree(client)
