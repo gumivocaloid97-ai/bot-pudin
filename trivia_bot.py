@@ -60,6 +60,31 @@ TEMARIOS = [
 ]
 
 
+def _canal_de_voz_de(guild: discord.Guild, usuario_id: int):
+    """Sin Server Members Intent, Member.voice puede venir vacio.
+
+    El cache de estados de voz si llega con el intent voice_states, asi que lo
+    consulto directo.
+    """
+    estado = getattr(guild, "_voice_states", {}).get(usuario_id)
+    if estado is not None and getattr(estado, "channel", None) is not None:
+        return estado.channel
+    miembro = guild.get_member(usuario_id)
+    if miembro is not None and getattr(miembro, "voice", None) is not None:
+        return miembro.voice.channel
+    return None
+
+
+def _canal_con_gente(guild: discord.Guild):
+    candidatos = [c for c in guild.voice_channels if any(not m.bot for m in c.members)]
+    if candidatos:
+        return max(candidatos, key=lambda c: len(c.members))
+    for canal in guild.voice_channels:
+        if "radio" in canal.name.lower():
+            return canal
+    return None
+
+
 @tree.command(name="trivia", description="Arranca una trivia en el canal de voz")
 @app_commands.describe(
     preguntas="Cuantas preguntas (1 a 20)",
@@ -86,7 +111,7 @@ async def comando_trivia(
     await interaction.response.defer()
 
     voz = guild.voice_client
-    destino = sala or getattr(getattr(interaction.user, "voice", None), "channel", None)
+    destino = sala or _canal_de_voz_de(guild, interaction.user.id)
     entre_solo = False
 
     if voz is not None and destino is not None and voz.channel is not None and voz.channel.id != destino.id:
@@ -101,8 +126,11 @@ async def comando_trivia(
             return
     elif voz is None:
         if destino is None:
+            destino = _canal_con_gente(guild)
+        if destino is None:
             await interaction.followup.send(
-                "Elegi una sala con el campo sala, o entra vos a un canal de voz.",
+                "No encontre donde jugar. Elegi una sala con el campo sala, "
+                "o entra vos a un canal de voz.",
                 ephemeral=True,
             )
             return
@@ -142,6 +170,12 @@ async def comando_trivia(
         await partida.correr()
     except Exception as error:  # noqa: BLE001
         log.error("La trivia se corto: %s", error)
+        try:
+            await interaction.followup.send(
+                f"La trivia se corto: {error}", ephemeral=True
+            )
+        except Exception:  # noqa: BLE001
+            pass
     finally:
         _partidas.pop(guild.id, None)
         if entre_solo and voz.is_connected() and not voz.is_playing():
@@ -149,6 +183,28 @@ async def comando_trivia(
                 await voz.disconnect(force=True)
             except Exception:  # noqa: BLE001
                 pass
+
+
+@tree.command(
+    name="trivia-estado",
+    description="Muestra como esta configurado el bot de trivia",
+)
+async def comando_estado(interaction: discord.Interaction) -> None:
+    guild = interaction.guild
+    if guild is None:
+        await interaction.response.send_message("Solo en un servidor.", ephemeral=True)
+        return
+    voz = guild.voice_client
+    detectado = _canal_de_voz_de(guild, interaction.user.id)
+    lineas = [
+        f"**Bot:** {client.user}",
+        f"**Servidores:** {', '.join(g.name for g in client.guilds) or 'ninguno'}",
+        f"**Comandos en el menu:** {len(tree.get_commands())}",
+        f"**Conectado a voz:** {voz.channel.name if voz and voz.channel else 'no'}",
+        f"**Tu canal detectado:** {detectado.name if detectado else 'no lo veo'}",
+        f"**Partida en curso:** {'si' if guild.id in _partidas else 'no'}",
+    ]
+    await interaction.response.send_message("\n".join(lineas), ephemeral=True)
 
 
 @client.event
