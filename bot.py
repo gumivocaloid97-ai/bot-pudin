@@ -1078,6 +1078,37 @@ async def on_ready() -> None:
 # ("donador" en el nombre) y ademas se pueden fijar por ID aca.
 SALAS_DONADORES: set[int] = set()
 
+# Salas cerradas por /canal-cerrado: {canal_id: rol_id o None}. Se guarda en
+# disco para sobrevivir reinicios y para que el bot pueda desalojar aunque los
+# permisos del canal esten mal.
+ARCHIVO_CERRADOS = Path(__file__).resolve().parent / "canales_cerrados.json"
+
+
+def _leer_cerrados() -> dict[int, int | None]:
+    try:
+        crudo = json.loads(ARCHIVO_CERRADOS.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return {}
+    salida: dict[int, int | None] = {}
+    for clave, valor in crudo.items():
+        try:
+            salida[int(clave)] = int(valor) if valor else None
+        except (TypeError, ValueError):
+            continue
+    return salida
+
+
+def _guardar_cerrados(datos: dict[int, int | None]) -> None:
+    try:
+        ARCHIVO_CERRADOS.write_text(
+            json.dumps({str(k): v for k, v in datos.items()}), encoding="utf-8"
+        )
+    except Exception as error:  # noqa: BLE001
+        log.warning("No pude guardar canales_cerrados.json: %s", error)
+
+
+CANALES_CERRADOS: dict[int, int | None] = _leer_cerrados()
+
 _sacados_de_donadores: dict[int, float] = {}
 
 
@@ -1089,10 +1120,15 @@ def _es_sala_donadores(canal) -> bool:
     return "donador" in _normalizar(getattr(canal, "name", ""))
 
 
-async def _sacar_de_donadores(miembro: discord.Member, canal) -> None:
-    """Respaldo por si un permiso quedo mal: nadie sin Donador se queda."""
-    rol = miembro.guild.get_role(ROL_DONADOR)
-    if rol is not None and rol in miembro.roles:
+async def _sacar_de_donadores(
+    miembro: discord.Member, canal, rol_id: int | None = None
+) -> None:
+    """Respaldo por si un permiso quedo mal: nadie sin el rol se queda."""
+    if rol_id is None:
+        rol = miembro.guild.get_role(ROL_DONADOR)
+        if rol is not None and rol in miembro.roles:
+            return
+    elif any(r.id == rol_id for r in miembro.roles):
         return
     if miembro.guild_permissions.administrator:
         return
@@ -1105,11 +1141,16 @@ async def _sacar_de_donadores(miembro: discord.Member, canal) -> None:
     except Exception as error:  # noqa: BLE001
         log.warning("No pude sacar a %s de %s: %s", miembro, canal, error)
         return
-    log.info("Saque a %s de %s: no tiene Donador", miembro, canal)
+    nombre_rol = "💎 Donador"
+    if rol_id is not None:
+        elegido = miembro.guild.get_role(rol_id)
+        if elegido is not None:
+            nombre_rol = elegido.name
+    log.info("Saque a %s de %s: no tiene el rol %s", miembro, canal, nombre_rol)
     try:
         await miembro.send(
-            f"**{canal.name}** es solo para 💎 Donador.\n"
-            "Podes hacerte donador y volver cuando quieras."
+            f"**{canal.name}** es solo para **{nombre_rol}**.\n"
+            "Cuando lo tengas, volve cuando quieras."
         )
     except Exception:  # noqa: BLE001
         pass
@@ -1124,8 +1165,14 @@ async def on_voice_state_update(
     if client.user is None:
         return
     if member.id != client.user.id:
-        if member.guild.id == GUILD_ID and _es_sala_donadores(despues.channel):
-            client.loop.create_task(_sacar_de_donadores(member, despues.channel))
+        canal = despues.channel
+        if canal is not None and member.guild.id == GUILD_ID:
+            if canal.id in CANALES_CERRADOS:
+                client.loop.create_task(
+                    _sacar_de_donadores(member, canal, CANALES_CERRADOS[canal.id])
+                )
+            elif _es_sala_donadores(canal):
+                client.loop.create_task(_sacar_de_donadores(member, canal))
         return
     rep = reproductores.get(member.guild.id)
     if rep is None or rep.canal_voz is None:
@@ -2125,6 +2172,9 @@ async def comando_canal_cerrado(
             )
             return
 
+    CANALES_CERRADOS[canal.id] = rol.id if rol is not None else None
+    _guardar_cerrados(CANALES_CERRADOS)
+
     sacados = []
     for miembro in list(canal.members):
         if miembro.bot or miembro.guild_permissions.administrator:
@@ -2142,6 +2192,35 @@ async def comando_canal_cerrado(
     quien = f" Solo **{rol.name}** puede entrar." if rol is not None else ""
     await interaction.followup.send(
         f"Listo: **{canal.name}** quedo cerrado.{quien}{detalle}", ephemeral=True
+    )
+
+
+@tree.command(
+    name="canal-abierto",
+    description="Vuelve a abrir un canal cerrado con /canal-cerrado",
+)
+@app_commands.describe(canal="Canal de voz a abrir")
+@app_commands.default_permissions(manage_guild=True)
+async def comando_canal_abierto(
+    interaction: discord.Interaction, canal: discord.VoiceChannel
+) -> None:
+    guild = interaction.guild
+    if guild is None or guild.id != GUILD_ID:
+        await interaction.response.send_message("Solo en Pudines.", ephemeral=True)
+        return
+    CANALES_CERRADOS.pop(canal.id, None)
+    _guardar_cerrados(CANALES_CERRADOS)
+    try:
+        await canal.set_permissions(guild.default_role, connect=None, reason="Canal abierto")
+    except Exception as error:  # noqa: BLE001
+        await interaction.response.send_message(
+            f"Lo saque de la lista pero no pude tocar los permisos: {error}",
+            ephemeral=True,
+        )
+        return
+    log.info("Abri %s", canal)
+    await interaction.response.send_message(
+        f"Listo: **{canal.name}** quedo abierto otra vez.", ephemeral=True
     )
 
 
