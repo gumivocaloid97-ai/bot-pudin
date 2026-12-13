@@ -1712,6 +1712,12 @@ async def _vigilar_clips(mensaje: discord.Message) -> bool:
     nombre = _normalizar(getattr(mensaje.channel, "name", ""))
     if "clip" not in nombre:
         return False
+    # Con los permisos bien puestos nadie sin permiso puede escribir. Si igual
+    # pasa, se borra; pero a quien si puede publicar no se le toca nada.
+    if mensaje.author.guild_permissions.administrator:
+        return False
+    if mensaje.channel.permissions_for(mensaje.author).manage_messages:
+        return False
     if mensaje.attachments or mensaje.embeds:
         for emoji in REACCIONES_CLIPS:
             try:
