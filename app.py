@@ -288,6 +288,7 @@ class Ventana:
         self.boton_invitacion = self.boton(gestos, "Copiar invitación", self.copiar_invitacion)
         self.boton_movil = self.boton(gestos, "Panel en el móvil", self.alternar_movil)
         self.boton_permisos = self.boton(gestos, "Permisos", self.abrir_permisos)
+        self.boton_tokens = self.boton(gestos, "Tokens", self.abrir_tokens)
         self.boton_procesos = self.boton(gestos, "Qué come la CPU", self.abrir_procesos)
 
         caja_opciones = tk.Frame(envuelto, bg=PANEL, highlightbackground=BORDE, highlightthickness=1)
@@ -483,6 +484,116 @@ class Ventana:
         drenar()
 
     # ---------- permisos ----------
+
+    def abrir_tokens(self) -> None:
+        """Pega aca los tokens y quedan guardados en la carpeta del bot."""
+        abierta = getattr(self, "_ventana_tokens", None)
+        if abierta is not None:
+            try:
+                if abierta.winfo_exists():
+                    abierta.lift()
+                    abierta.focus_force()
+                    return
+            except tk.TclError:
+                pass
+
+        carpeta = Path(__file__).resolve().parent
+        ventana = tk.Toplevel(self.raiz)
+        self._ventana_tokens = ventana
+        ventana.title("Tokens · Bot Pudin")
+        ventana.geometry("660x450")
+        ventana.minsize(560, 400)
+        ventana.configure(bg=FONDO)
+        ventana.transient(self.raiz)
+
+        tk.Label(
+            ventana, text="Tokens de los bots", font=(FUENTE, 14, "bold"),
+            bg=FONDO, fg=TEXTO, anchor="w",
+        ).pack(fill="x", padx=18, pady=(16, 2))
+        tk.Label(
+            ventana,
+            text="Se guardan en la carpeta del bot como token.txt y token_trivia.txt. "
+                 "Nunca los compartas: con un token cualquiera maneja el bot.",
+            font=(FUENTE, 9), bg=FONDO, fg=TENUE, anchor="w",
+            justify="left", wraplength=600,
+        ).pack(fill="x", padx=18, pady=(0, 14))
+
+        def campo(titulo: str, archivo: str, ayuda: str):
+            tk.Label(
+                ventana, text=titulo, font=(FUENTE, 10, "bold"),
+                bg=FONDO, fg=TEXTO, anchor="w",
+            ).pack(fill="x", padx=18)
+            tk.Label(
+                ventana, text=ayuda, font=(FUENTE, 8), bg=FONDO, fg=TENUE,
+                anchor="w", justify="left", wraplength=600,
+            ).pack(fill="x", padx=18, pady=(0, 4))
+            fila = tk.Frame(ventana, bg=FONDO)
+            fila.pack(fill="x", padx=18, pady=(0, 14))
+            variable = tk.StringVar()
+            ruta = carpeta / archivo
+            if ruta.exists():
+                try:
+                    variable.set(ruta.read_text(encoding="utf-8").strip())
+                except OSError:
+                    pass
+            entrada = tk.Entry(
+                fila, textvariable=variable, font=(FUENTE, 9), bg=PANEL2, fg=TEXTO,
+                insertbackground=TEXTO, bd=0, highlightthickness=1,
+                highlightbackground=BORDE, show="•",
+            )
+            entrada.pack(side="left", fill="x", expand=True, ipady=5)
+
+            def alternar():
+                entrada.configure(show="" if entrada.cget("show") else "•")
+
+            tk.Button(
+                fila, text="Ver", command=alternar, font=(FUENTE, 9),
+                bg=PANEL2, fg=TEXTO, bd=0, padx=10, activebackground=BORDE,
+            ).pack(side="left", padx=(6, 0))
+            return variable
+
+        variable_pudin = campo(
+            "Bot Pudin v2",
+            "token.txt",
+            "El token del bot principal: musica, moderacion, todo lo de siempre.",
+        )
+        variable_trivia = campo(
+            "Trivia Pudin",
+            "token_trivia.txt",
+            "Opcional. Con token, la trivia corre en un bot aparte y tiene su propia voz.",
+        )
+
+        aviso = tk.Label(
+            ventana, text="", font=(FUENTE, 9), bg=FONDO, fg=TENUE,
+            anchor="w", justify="left", wraplength=600,
+        )
+        aviso.pack(fill="x", padx=18)
+
+        def guardar() -> None:
+            principal = variable_pudin.get().strip()
+            secundario = variable_trivia.get().strip()
+            if not principal:
+                messagebox.showwarning(
+                    "Tokens", "El token de Bot Pudin no puede quedar vacio."
+                )
+                return
+            try:
+                (carpeta / "token.txt").write_text(principal, encoding="utf-8")
+                if secundario:
+                    (carpeta / "token_trivia.txt").write_text(
+                        secundario, encoding="utf-8"
+                    )
+            except OSError as error:
+                messagebox.showerror("Tokens", f"No pude guardar: {error}")
+                return
+            aviso.configure(text="Guardado. Reinicia el bot para que tome el token nuevo.")
+            if messagebox.askyesno("Tokens", "Guardado. ¿Reinicio el bot ahora?"):
+                self.accion("reiniciar", "Reiniciando el bot…")
+
+        barra = tk.Frame(ventana, bg=FONDO)
+        barra.pack(fill="x", padx=18, pady=12)
+        self.boton(barra, "Guardar", guardar, principal=True)
+        self.boton(barra, "Cerrar", ventana.destroy)
 
     def abrir_permisos(self) -> None:
         """Tabla para decidir quien puede usar cada comando.
