@@ -2072,6 +2072,60 @@ async def comando_trivia(
                 pass
 
 
+@tree.command(
+    name="clips-solo-reacciones",
+    description="Deja el canal de clips para reaccionar, sin poder escribir",
+)
+@app_commands.describe(canal="Cual es el canal de clips (si no, lo busco por nombre)")
+@app_commands.default_permissions(manage_guild=True)
+async def comando_clips_solo_reacciones(
+    interaction: discord.Interaction, canal: discord.TextChannel | None = None
+) -> None:
+    guild = interaction.guild
+    if guild is None or guild.id != GUILD_ID:
+        await interaction.response.send_message("Solo en Pudines.", ephemeral=True)
+        return
+    if canal is None:
+        canal = next(
+            (c for c in guild.text_channels if "clip" in _normalizar(c.name)), None
+        )
+    if canal is None:
+        await interaction.response.send_message(
+            "No encontre el canal de clips. Pasalo con el campo canal.", ephemeral=True
+        )
+        return
+    if not guild.me.guild_permissions.manage_channels:
+        await interaction.response.send_message(
+            "Necesito el permiso Gestionar canales.", ephemeral=True
+        )
+        return
+
+    permisos = canal.overwrites_for(guild.default_role)
+    permisos.view_channel = True
+    permisos.read_message_history = True
+    permisos.add_reactions = True
+    permisos.send_messages = False
+    permisos.create_public_threads = False
+    permisos.create_private_threads = False
+    permisos.send_messages_in_threads = False
+    try:
+        await canal.set_permissions(
+            guild.default_role,
+            overwrite=permisos,
+            reason="Canal solo para reaccionar",
+        )
+    except Exception as error:  # noqa: BLE001
+        log.error("No pude dejar %s solo para reaccionar: %s", canal, error)
+        await interaction.response.send_message(f"No pude: {error}", ephemeral=True)
+        return
+    log.info("Deje %s solo para reaccionar", canal)
+    await interaction.response.send_message(
+        f"Listo: **{canal.name}** quedo solo para reaccionar.\n"
+        "Nadie sin permiso puede escribir ni abrir hilos. Probalo con otra cuenta.",
+        ephemeral=True,
+    )
+
+
 @tree.command(name="donador", description="Da o renueva el rol Donador por un mes")
 @app_commands.describe(miembro="A quien", dias="Cuantos dias dura (por defecto 30)")
 @app_commands.default_permissions(administrator=True)
