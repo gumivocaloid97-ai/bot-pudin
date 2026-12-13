@@ -18,6 +18,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import discord
+
+try:
+    import estado
+except ImportError:  # pragma: no cover
+    estado = None
 import yt_dlp
 
 log = logging.getLogger("pudin.musica")
@@ -1398,6 +1403,14 @@ class Reproductor:
 
     async def _avanzar(self) -> None:
         if self._avanzando:
+            return
+        guild_id = self._guild_id()
+        if (
+            estado is not None
+            and guild_id is not None
+            and estado.ocupado_por(guild_id) == "trivia"
+        ):
+            log.info("Hay una trivia andando: la musica espera su turno")
             return
         self._avanzando = True
         try:

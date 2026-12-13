@@ -17,6 +17,11 @@ from pathlib import Path
 
 import discord
 
+try:
+    import estado
+except ImportError:  # pragma: no cover
+    estado = None
+
 log = logging.getLogger("pudin.trivia")
 
 CARPETA = Path(__file__).resolve().parent
@@ -291,6 +296,16 @@ class Partida:
         return jugador
 
     async def correr(self) -> None:
+        guild_id = getattr(getattr(self.canal, "guild", None), "id", None)
+        if estado is not None and guild_id is not None:
+            estado.ocupar(guild_id, "trivia")
+        try:
+            await self._correr_preguntas()
+        finally:
+            if estado is not None and guild_id is not None:
+                estado.liberar(guild_id, "trivia")
+
+    async def _correr_preguntas(self) -> None:
         for numero, pregunta in enumerate(self.preguntas, 1):
             if not self.activa:
                 return

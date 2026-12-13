@@ -35,6 +35,7 @@ limpiar.py
 latencia.py
 red.py
 trivia.py
+estado.py
 acciones.py
 ia.py
 ver_logs.py

@@ -25,6 +25,11 @@ try:
 except Exception:  # noqa: BLE001
     trivia = None
 
+try:
+    import estado
+except Exception:  # noqa: BLE001
+    estado = None
+
 def _tomar_candado(puerto: int = 47777):
     """Una sola copia por PC, tomado ANTES de importar discord.
 
@@ -3279,6 +3284,17 @@ LIMITE_POR_PERSONA = 20
 @tree.command(name="play", description="Reproduce una cancion, un enlace o una lista")
 @app_commands.describe(consulta="Nombre de la cancion, enlace de video o enlace de lista")
 async def comando_play(interaction: discord.Interaction, consulta: str) -> None:
+    if (
+        estado is not None
+        and interaction.guild is not None
+        and estado.ocupado_por(interaction.guild.id) == "trivia"
+    ):
+        await interaction.response.send_message(
+            "Hay una trivia andando y usa el mismo reproductor. "
+            "Espera a que termine y volve a pedir el tema.",
+            ephemeral=True,
+        )
+        return
     if interaction.user.voice is None or interaction.user.voice.channel is None:
         await interaction.response.send_message("Primero entra a un canal de voz.", ephemeral=True)
         return
