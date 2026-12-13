@@ -22,6 +22,14 @@ log = logging.getLogger("pudin.trivia")
 CARPETA = Path(__file__).resolve().parent
 SEGUNDOS = 15
 ESPERA_BORRADO = 30
+
+# Efecto de radio vieja, estilo Alastor: corta graves y agudos, comprime y le
+# agrega un eco corto. Sin espacios: discord.py parte las opciones por espacios.
+FILTRO_RADIO = (
+    "highpass=f=250,lowpass=f=3600,"
+    "acompressor=threshold=-20dB:ratio=3:attack=5:release=60,"
+    "aecho=0.8:0.5:18:0.25,volume=1.4"
+)
 PUNTOS = (3, 2, 1)
 MAXIMO = 40
 
@@ -184,12 +192,15 @@ async def hablar(voz: discord.VoiceClient | None, texto: str) -> None:
         except Exception:  # noqa: BLE001
             pass
 
+    fuente = lambda: discord.FFmpegPCMAudio(  # noqa: E731
+        str(wav), executable=ruta_ffmpeg() or "ffmpeg", options=f"-af {FILTRO_RADIO}"
+    )
     try:
-        voz.play(discord.FFmpegPCMAudio(str(wav), executable=ruta_ffmpeg() or "ffmpeg"), after=_fin)
+        voz.play(fuente(), after=_fin)
     except discord.ClientException:
         voz.stop()
         await asyncio.sleep(0.3)
-        voz.play(discord.FFmpegPCMAudio(str(wav), executable=ruta_ffmpeg() or "ffmpeg"), after=_fin)
+        voz.play(fuente(), after=_fin)
     try:
         await asyncio.wait_for(listo.wait(), timeout=40)
     except asyncio.TimeoutError:
