@@ -2073,6 +2073,79 @@ async def comando_trivia(
 
 
 @tree.command(
+    name="canal-cerrado",
+    description="Cierra un canal de voz y saca a quien no tenga permiso",
+)
+@app_commands.describe(
+    canal="Canal de voz a cerrar",
+    rol="Rol que si puede entrar (opcional)",
+)
+@app_commands.default_permissions(manage_guild=True)
+async def comando_canal_cerrado(
+    interaction: discord.Interaction,
+    canal: discord.VoiceChannel,
+    rol: discord.Role | None = None,
+) -> None:
+    guild = interaction.guild
+    if guild is None or guild.id != GUILD_ID:
+        await interaction.response.send_message("Solo en Pudines.", ephemeral=True)
+        return
+    if not guild.me.guild_permissions.manage_channels:
+        await interaction.response.send_message(
+            "Necesito el permiso Gestionar canales.", ephemeral=True
+        )
+        return
+
+    await interaction.response.defer(ephemeral=True)
+
+    # Todos ven el canal (para que sepan que existe y quien esta adentro) pero
+    # nadie entra, salvo el rol elegido.
+    permisos = canal.overwrites_for(guild.default_role)
+    permisos.view_channel = True
+    permisos.connect = False
+    try:
+        await canal.set_permissions(
+            guild.default_role, overwrite=permisos, reason="Canal cerrado"
+        )
+    except Exception as error:  # noqa: BLE001
+        await interaction.followup.send(f"No pude cerrarlo: {error}", ephemeral=True)
+        return
+
+    if rol is not None:
+        del_rol = canal.overwrites_for(rol)
+        del_rol.view_channel = True
+        del_rol.connect = True
+        del_rol.speak = True
+        try:
+            await canal.set_permissions(rol, overwrite=del_rol, reason="Canal cerrado")
+        except Exception as error:  # noqa: BLE001
+            await interaction.followup.send(
+                f"Cerre el canal pero no pude darle paso a {rol.name}: {error}",
+                ephemeral=True,
+            )
+            return
+
+    sacados = []
+    for miembro in list(canal.members):
+        if miembro.bot or miembro.guild_permissions.administrator:
+            continue
+        if rol is not None and rol in miembro.roles:
+            continue
+        try:
+            await miembro.move_to(None, reason="Canal cerrado")
+            sacados.append(miembro.display_name)
+        except Exception as error:  # noqa: BLE001
+            log.warning("No pude sacar a %s de %s: %s", miembro, canal, error)
+
+    log.info("Cerre %s (rol: %s). Saque a %s", canal, rol, sacados)
+    detalle = f"\nSaque a: {', '.join(sacados)}" if sacados else ""
+    quien = f" Solo **{rol.name}** puede entrar." if rol is not None else ""
+    await interaction.followup.send(
+        f"Listo: **{canal.name}** quedo cerrado.{quien}{detalle}", ephemeral=True
+    )
+
+
+@tree.command(
     name="clips-solo-reacciones",
     description="Deja el canal de clips para reaccionar, sin poder escribir",
 )
