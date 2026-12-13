@@ -12,6 +12,7 @@ import datetime
 import json
 import logging
 import subprocess
+import threading
 import sys
 import unicodedata
 import time
@@ -296,8 +297,31 @@ def _lanzar_bot_trivia() -> None:
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         log.info("Bot de trivia lanzado aparte (pid %s)", _proceso_trivia.pid)
+        threading.Timer(15.0, _revisar_trivia).start()
     except Exception as error:  # noqa: BLE001
         log.error("No pude lanzar el bot de trivia: %s", error)
+
+
+def _revisar_trivia() -> None:
+    """A los 15s avisa si la trivia vive, y si no, pega su log en el principal."""
+    proceso = _proceso_trivia
+    if proceso is None:
+        return
+    codigo = proceso.poll()
+    if codigo is None:
+        log.info("Bot de trivia andando bien (pid %s)", proceso.pid)
+        return
+    try:
+        texto = (Path(__file__).resolve().parent / "trivia_log.txt").read_text(
+            encoding="utf-8", errors="replace"
+        ).strip()
+    except OSError:
+        texto = "(no pude leer trivia_log.txt)"
+    log.error(
+        "El bot de trivia se cerro (codigo %s). Lo que dijo:\n%s",
+        codigo,
+        texto[-2500:] or "(vacio)",
+    )
 
 
 def _matar_trivias_viejas() -> None:
