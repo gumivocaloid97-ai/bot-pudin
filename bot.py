@@ -309,7 +309,13 @@ def _revisar_trivia() -> None:
         return
     codigo = proceso.poll()
     if codigo is None:
-        log.info("Bot de trivia andando bien (pid %s)", proceso.pid)
+        try:
+            estado_txt = (
+                Path(__file__).resolve().parent / "trivia_estado.txt"
+            ).read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            estado_txt = "(todavia no escribio su estado)"
+        log.info("Bot de trivia andando bien (pid %s)\n%s", proceso.pid, estado_txt)
         return
     try:
         texto = (Path(__file__).resolve().parent / "trivia_log.txt").read_text(

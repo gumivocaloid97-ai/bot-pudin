@@ -25,6 +25,16 @@ log = logging.getLogger("pudin")
 
 BOT_PUDIN_ID = 1575717933043286088
 
+# Ver canales, leer historial, enviar mensajes, conectar y hablar.
+PERMISOS_INVITACION = 3174336
+
+
+def url_invitacion(client_id: str) -> str:
+    return (
+        f"https://discord.com/oauth2/authorize?client_id={client_id}"
+        f"&scope=bot+applications.commands&permissions={PERMISOS_INVITACION}"
+    )
+
 
 def id_de_token(token: str) -> str | None:
     """El primer tramo del token es el ID de la aplicacion, en base64."""
@@ -566,6 +576,33 @@ class Ventana:
 
             tk.Button(
                 fila, text="Ver", command=alternar, font=(FUENTE, 9),
+                bg=PANEL2, fg=TEXTO, bd=0, padx=10, activebackground=BORDE,
+            ).pack(side="left", padx=(6, 0))
+
+            def invitar() -> None:
+                ident = id_de_token(variable.get())
+                if not ident:
+                    messagebox.showwarning(
+                        "Invitacion", "Primero pega un token valido en este campo."
+                    )
+                    return
+                enlace = url_invitacion(ident)
+                self.raiz.clipboard_clear()
+                self.raiz.clipboard_append(enlace)
+                try:
+                    import webbrowser
+
+                    webbrowser.open(enlace)
+                except Exception:  # noqa: BLE001
+                    pass
+                messagebox.showinfo(
+                    "Invitacion",
+                    "Link copiado y abierto en el navegador. Elegi el servidor "
+                    "Comunidad Oficial de los Pudines y autoriza.",
+                )
+
+            tk.Button(
+                fila, text="Invitar", command=invitar, font=(FUENTE, 9),
                 bg=PANEL2, fg=TEXTO, bd=0, padx=10, activebackground=BORDE,
             ).pack(side="left", padx=(6, 0))
 

@@ -217,6 +217,21 @@ async def on_ready() -> None:
         await client.close()
         return
     log.info("Trivia conectada como %s (%s)", client.user, client.user.id)
+    servidores = [g.name for g in client.guilds]
+    if GUILD_ID not in {g.id for g in client.guilds}:
+        log.warning(
+            "No estoy en el servidor Pudines: nadie va a ver /trivia. "
+            "Hay que invitarme con el boton Invitar del panel."
+        )
+    try:
+        (CARPETA / "trivia_estado.txt").write_text(
+            f"bot={client.user} ({client.user.id})\n"
+            f"servidores={', '.join(servidores) or 'NINGUNO'}\n"
+            f"comandos={len(tree.get_commands())}\n",
+            encoding="utf-8",
+        )
+    except OSError as error:  # noqa: BLE001
+        log.warning("No pude escribir trivia_estado.txt: %s", error)
     for gremio in client.guilds:
         try:
             tree.copy_global_to(guild=gremio)
