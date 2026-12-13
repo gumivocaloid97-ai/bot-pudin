@@ -23,6 +23,24 @@ from pathlib import Path
 log = logging.getLogger("pudin")
 
 
+BOT_PUDIN_ID = 1575717933043286088
+
+
+def id_de_token(token: str) -> str | None:
+    """El primer tramo del token es el ID de la aplicacion, en base64."""
+    import base64
+
+    parte = token.split(".")[0].strip()
+    if not parte:
+        return None
+    try:
+        relleno = "=" * (-len(parte) % 4)
+        texto = base64.urlsafe_b64decode(parte + relleno).decode("utf-8")
+    except Exception:  # noqa: BLE001
+        return None
+    return texto if texto.isdigit() else None
+
+
 def version_en_disco() -> str:
     """La version que quedo en la carpeta (el bot la escribe al actualizar)."""
     try:
@@ -550,6 +568,23 @@ class Ventana:
                 fila, text="Ver", command=alternar, font=(FUENTE, 9),
                 bg=PANEL2, fg=TEXTO, bd=0, padx=10, activebackground=BORDE,
             ).pack(side="left", padx=(6, 0))
+
+            pista = tk.Label(
+                ventana, text="", font=(FUENTE, 8), bg=FONDO, fg=TENUE, anchor="w",
+            )
+            pista.pack(fill="x", padx=18, pady=(0, 10))
+
+            def mirar(*_ignorado):
+                ident = id_de_token(variable.get())
+                if not ident:
+                    pista.configure(text="", fg=TENUE)
+                elif ident == str(BOT_PUDIN_ID):
+                    pista.configure(text=f"Aplicacion {ident} · es Bot Pudin v2", fg="#e0574f")
+                else:
+                    pista.configure(text=f"Aplicacion {ident}", fg=TENUE)
+
+            variable.trace_add("write", mirar)
+            mirar()
             return variable
 
         variable_pudin = campo(
@@ -575,6 +610,21 @@ class Ventana:
             if not principal:
                 messagebox.showwarning(
                     "Tokens", "El token de Bot Pudin no puede quedar vacio."
+                )
+                return
+            if secundario and secundario == principal:
+                messagebox.showerror(
+                    "Tokens",
+                    "Los dos campos tienen el mismo token. Con un token repetido "
+                    "Discord apaga el bot de musica. El de Trivia Pudin tiene que "
+                    "ser el de la otra aplicacion.",
+                )
+                return
+            if secundario and id_de_token(secundario) == str(BOT_PUDIN_ID):
+                messagebox.showerror(
+                    "Tokens",
+                    "Ese es el token de Bot Pudin v2, no el de Trivia Pudin. "
+                    "Usa el token de la aplicacion Trivia Pudin.",
                 )
                 return
             try:

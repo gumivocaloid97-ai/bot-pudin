@@ -20,6 +20,9 @@ import trivia
 
 CARPETA = Path(__file__).resolve().parent
 GUILD_ID = 1575699459680112721
+# ID de Bot Pudin v2. Si este cliente arranca con ese mismo token, Discord
+# tira abajo la sesion del bot principal.
+BOT_PUDIN_ID = 1575717933043286088
 
 log = logging.getLogger("pudin.trivia")
 
@@ -149,6 +152,13 @@ async def comando_trivia(
 
 @client.event
 async def on_ready() -> None:
+    if client.user.id == BOT_PUDIN_ID:
+        log.error(
+            "Este token es el de Bot Pudin v2, no el de Trivia Pudin. Me apago "
+            "para no tirarle la sesion al bot principal."
+        )
+        await client.close()
+        return
     log.info("Trivia conectada como %s (%s)", client.user, client.user.id)
     for gremio in client.guilds:
         try:

@@ -271,7 +271,15 @@ _proceso_trivia: subprocess.Popen | None = None
 def _lanzar_bot_trivia() -> None:
     """Arranca la trivia en un proceso aparte. Si falla, este bot no se entera."""
     global _proceso_trivia
-    if not leer_token_trivia():
+    token_trivia = leer_token_trivia()
+    if not token_trivia:
+        return
+    if token_trivia == leer_token():
+        log.error(
+            "token_trivia.txt tiene el MISMO token que Bot Pudin. Con un token "
+            "repetido Discord cierra la sesion anterior y se cae el bot de "
+            "musica. No lanzo la trivia: usa el token de la otra aplicacion."
+        )
         return
     guion = Path(__file__).resolve().parent / "trivia_bot.py"
     if not guion.exists():
