@@ -1701,6 +1701,40 @@ async def _charla_ia(message: discord.Message) -> None:
         )
 
 
+# Canales donde solo se suben clips: el texto se borra y los clips se reaccionan.
+REACCIONES_CLIPS = ("🔥", "😂", "💎")
+
+
+async def _vigilar_clips(mensaje: discord.Message) -> bool:
+    """Devuelve True si el mensaje era texto en #clips y ya se borro."""
+    if mensaje.guild is None or mensaje.guild.id != GUILD_ID:
+        return False
+    nombre = _normalizar(getattr(mensaje.channel, "name", ""))
+    if "clip" not in nombre:
+        return False
+    if mensaje.attachments or mensaje.embeds:
+        for emoji in REACCIONES_CLIPS:
+            try:
+                await mensaje.add_reaction(emoji)
+            except Exception:  # noqa: BLE001
+                pass
+        return False
+    try:
+        await mensaje.delete()
+    except Exception as error:  # noqa: BLE001
+        log.warning("No pude borrar en #clips: %s", error)
+        return False
+    log.info("Borre un mensaje de texto en #clips de %s", mensaje.author)
+    try:
+        await mensaje.author.send(
+            f"En **{mensaje.channel.name}** solo van clips. "
+            "En vez de escribir, reacciona con un emoji en el clip que te gusto."
+        )
+    except Exception:  # noqa: BLE001
+        pass
+    return True
+
+
 @client.event
 async def on_message(message: discord.Message) -> None:
     if message.guild is None:
@@ -1708,6 +1742,8 @@ async def on_message(message: discord.Message) -> None:
     if message.author.bot:
         return
     if await vigilar(message):
+        return
+    if await _vigilar_clips(message):
         return
     if (
         ia is not None
