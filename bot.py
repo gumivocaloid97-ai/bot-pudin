@@ -255,6 +255,36 @@ except OSError:
 log = logging.getLogger("pudin")
 
 
+def leer_token_trivia() -> str:
+    """Token del segundo bot. Vacio si no hay: ahi la trivia corre en este."""
+    ruta = Path(__file__).resolve().parent / "token_trivia.txt"
+    if ruta.exists():
+        valor = ruta.read_text(encoding="utf-8").strip()
+        if valor:
+            return valor
+    return os.environ.get("DISCORD_TRIVIA_TOKEN", "").strip()
+
+
+async def _correr_los_dos(token_pudin: str, token_trivia: str) -> None:
+    """Dos clientes en un solo proceso: cada uno con su token y su voz."""
+    import trivia_bot
+
+    tarea_trivia = asyncio.create_task(
+        trivia_bot.client.start(token_trivia), name="trivia"
+    )
+    try:
+        await client.start(token_pudin)
+    finally:
+        if not tarea_trivia.done():
+            await trivia_bot.client.close()
+            tarea_trivia.cancel()
+            try:
+                await tarea_trivia
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+        await client.close()
+
+
 def leer_token() -> str:
     token = os.environ.get("DISCORD_BOT_TOKEN", "").strip()
     if token:
@@ -4189,8 +4219,14 @@ if __name__ == "__main__":
     if sys.platform == "win32":
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     salud.iniciar()
+    token_trivia = leer_token_trivia()
     try:
-        client.run(leer_token(), log_handler=None)
+        if token_trivia:
+            estado.SEPARADOS = True
+            log.info("Bot de trivia activo con su propio token")
+            asyncio.run(_correr_los_dos(leer_token(), token_trivia))
+        else:
+            client.run(leer_token(), log_handler=None)
     except discord.PrivilegedIntentsRequired:
         log.warning(
             "El portal de Discord no tiene habilitado Presence Intent: arranco sin el "

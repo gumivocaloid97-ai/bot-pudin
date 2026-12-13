@@ -7,6 +7,11 @@ la trivia toma el turno mientras dura la partida y la musica espera.
 
 _ocupados: dict[int, str] = {}
 
+# Cuando corre el segundo bot, cada cliente tiene su propio reproductor: el
+# turno sobra y si lo respetaramos la musica de uno esperaria a la trivia del
+# otro sin motivo.
+SEPARADOS = False
+
 
 def ocupar(guild_id: int, quien: str) -> None:
     _ocupados[guild_id] = quien
@@ -18,4 +23,6 @@ def liberar(guild_id: int, quien: str) -> None:
 
 
 def ocupado_por(guild_id: int) -> str | None:
+    if SEPARADOS:
+        return None
     return _ocupados.get(guild_id)
