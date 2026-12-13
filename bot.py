@@ -1075,6 +1075,12 @@ async def on_ready() -> None:
 
     if not _SINCRONIZADO:
         _SINCRONIZADO = True
+        if estado is not None and estado.SEPARADOS:
+            # Con el bot de trivia aparte, el /trivia de este lado sobra y solo
+            # confunde: quedan dos entradas iguales en el menu de Discord.
+            if tree.get_command("trivia") is not None:
+                tree.remove_command("trivia")
+                log.info("Bot de trivia activo: saco el /trivia de este bot")
         for servidor in client.guilds:
             try:
                 tree.copy_global_to(guild=servidor)
