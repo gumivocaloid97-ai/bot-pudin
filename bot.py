@@ -285,15 +285,34 @@ def _lanzar_bot_trivia() -> None:
     if not guion.exists():
         log.warning("Hay token de trivia pero falta trivia_bot.py")
         return
+    _matar_trivias_viejas()
     try:
+        salida = open(guion.parent / "trivia_log.txt", "w", encoding="utf-8")
         _proceso_trivia = subprocess.Popen(
-            [sys.executable, str(guion)],
+            [sys.executable, "-u", str(guion)],
             cwd=str(guion.parent),
+            stdout=salida,
+            stderr=subprocess.STDOUT,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         log.info("Bot de trivia lanzado aparte (pid %s)", _proceso_trivia.pid)
     except Exception as error:  # noqa: BLE001
         log.error("No pude lanzar el bot de trivia: %s", error)
+
+
+def _matar_trivias_viejas() -> None:
+    """Sin esto, un reinicio deja el trivia anterior vivo y se pelean."""
+    if sys.platform != "win32":
+        return
+    try:
+        _ps(
+            "Get-CimInstance Win32_Process | Where-Object {"
+            "   $_.Name -like 'python*' -and $_.CommandLine -and"
+            "   $_.CommandLine -like '*trivia_bot.py*' } |"
+            " ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+        )
+    except Exception as error:  # noqa: BLE001
+        log.warning("No pude cerrar trivias viejas: %s", error)
 
 
 def _parar_bot_trivia() -> None:
