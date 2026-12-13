@@ -1074,13 +1074,58 @@ async def on_ready() -> None:
     client.loop.create_task(_retomar_musica())
 
 
+# Salas donde solo entra quien tiene el rol Donador. Se detectan por nombre
+# ("donador" en el nombre) y ademas se pueden fijar por ID aca.
+SALAS_DONADORES: set[int] = set()
+
+_sacados_de_donadores: dict[int, float] = {}
+
+
+def _es_sala_donadores(canal) -> bool:
+    if canal is None:
+        return False
+    if canal.id in SALAS_DONADORES:
+        return True
+    return "donador" in _normalizar(getattr(canal, "name", ""))
+
+
+async def _sacar_de_donadores(miembro: discord.Member, canal) -> None:
+    """Respaldo por si un permiso quedo mal: nadie sin Donador se queda."""
+    rol = miembro.guild.get_role(ROL_DONADOR)
+    if rol is not None and rol in miembro.roles:
+        return
+    if miembro.guild_permissions.administrator:
+        return
+    ahora = time.monotonic()
+    if ahora - _sacados_de_donadores.get(miembro.id, 0.0) < 30.0:
+        return
+    _sacados_de_donadores[miembro.id] = ahora
+    try:
+        await miembro.move_to(None, reason="Sala solo para Donador")
+    except Exception as error:  # noqa: BLE001
+        log.warning("No pude sacar a %s de %s: %s", miembro, canal, error)
+        return
+    log.info("Saque a %s de %s: no tiene Donador", miembro, canal)
+    try:
+        await miembro.send(
+            f"**{canal.name}** es solo para 💎 Donador.\n"
+            "Podes hacerte donador y volver cuando quieras."
+        )
+    except Exception:  # noqa: BLE001
+        pass
+
+
 @client.event
 async def on_voice_state_update(
     member: discord.Member,
     antes: discord.VoiceState,
     despues: discord.VoiceState,
 ) -> None:
-    if client.user is None or member.id != client.user.id:
+    if client.user is None:
+        return
+    if member.id != client.user.id:
+        if member.guild.id == GUILD_ID and _es_sala_donadores(despues.channel):
+            client.loop.create_task(_sacar_de_donadores(member, despues.channel))
         return
     rep = reproductores.get(member.guild.id)
     if rep is None or rep.canal_voz is None:
