@@ -1468,13 +1468,15 @@ class Reproductor:
                     continue
 
                 conexion = getattr(self.voz, "_connection", None)
-                for _ in range(6):
+                for _ in range(20):
                     if conexion is None or conexion.can_encrypt:
                         break
                     await asyncio.sleep(0.5)
                 if conexion is not None and not conexion.can_encrypt:
                     log.warning(
-                        "La sesion de voz no esta cifrada (DAVE no listo): puede que nadie escuche."
+                        "La sesion de voz no se cifro (DAVE no negociado) despues de "
+                        "10s: es probable que NADIE escuche. Proba /salir y /play de "
+                        "nuevo; si sigue, revisar davey y la version de discord.py."
                     )
 
                 if pista.url_directa:
