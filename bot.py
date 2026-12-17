@@ -2333,6 +2333,88 @@ async def comando_canal_abierto(
     )
 
 
+ARCHIVO_TIKTOK = Path(__file__).resolve().parent / "tiktok_usuario.txt"
+
+
+def _leer_tiktok_usuario() -> str | None:
+    try:
+        valor = ARCHIVO_TIKTOK.read_text(encoding="utf-8").strip().lstrip("@")
+    except OSError:
+        return None
+    return valor or None
+
+
+def _guardar_tiktok_usuario(usuario: str) -> None:
+    try:
+        ARCHIVO_TIKTOK.write_text(usuario, encoding="utf-8")
+    except OSError as error:  # noqa: BLE001
+        log.warning("No pude guardar tiktok_usuario.txt: %s", error)
+
+
+@tree.command(name="live", description="Avisa que estas en vivo en TikTok")
+@app_commands.describe(
+    usuario="Tu usuario de TikTok (si no, uso el que quedo guardado)",
+    titulo="De que es el live",
+    rol="A quien avisarle",
+    canal="Donde publicarlo (si no, el canal de anuncios)",
+)
+async def comando_live(
+    interaction: discord.Interaction,
+    usuario: str | None = None,
+    titulo: str | None = None,
+    rol: discord.Role | None = None,
+    canal: discord.TextChannel | None = None,
+) -> None:
+    guild = interaction.guild
+    if guild is None or guild.id != GUILD_ID:
+        await interaction.response.send_message("Solo en Pudines.", ephemeral=True)
+        return
+
+    nombre = (usuario or _leer_tiktok_usuario() or "").strip().lstrip("@")
+    if not nombre:
+        await interaction.response.send_message(
+            "Pasame tu usuario de TikTok la primera vez: /live usuario:tu_usuario",
+            ephemeral=True,
+        )
+        return
+    if usuario:
+        _guardar_tiktok_usuario(nombre)
+
+    if canal is None:
+        canal = next(
+            (c for c in guild.text_channels if "anuncio" in _normalizar(c.name)), None
+        )
+    if canal is None:
+        canal = interaction.channel
+
+    enlace = f"https://www.tiktok.com/@{nombre}/live"
+    embed = discord.Embed(
+        title="🔴 Estoy en vivo en TikTok",
+        description=titulo or f"Entra a ver el live de @{nombre}",
+        url=enlace,
+        colour=discord.Colour.from_str("#FE2C55"),
+    )
+    embed.add_field(name="TikTok", value=f"@{nombre}", inline=True)
+    embed.set_footer(text="Toca el boton para entrar")
+    vista = discord.ui.View()
+    vista.add_item(discord.ui.Button(label="Ver el live", url=enlace, emoji="🔴"))
+
+    try:
+        aviso = await canal.send(
+            content=rol.mention if rol is not None else None, embed=embed, view=vista
+        )
+    except Exception as error:  # noqa: BLE001
+        await interaction.response.send_message(
+            f"No pude publicar en {canal.mention}: {error}", ephemeral=True
+        )
+        return
+
+    log.info("Anuncie el live de @%s en %s", nombre, canal)
+    await interaction.response.send_message(
+        f"Anunciado en {aviso.jump_url}", ephemeral=True
+    )
+
+
 @tree.command(
     name="anuncios",
     description="Deja un canal de solo lectura y reacciones para los anuncios",
