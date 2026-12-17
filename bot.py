@@ -2351,6 +2351,67 @@ def _guardar_tiktok_usuario(usuario: str) -> None:
         log.warning("No pude guardar tiktok_usuario.txt: %s", error)
 
 
+@tree.command(
+    name="anunciar", description="Publica un anuncio en el canal de anuncios"
+)
+@app_commands.describe(
+    mensaje="El texto del anuncio",
+    titulo="Titulo del anuncio (opcional)",
+    rol="A quien avisarle (opcional)",
+    imagen="Link de una imagen (opcional)",
+    canal="Donde publicarlo (si no, el de anuncios)",
+)
+@app_commands.default_permissions(manage_messages=True)
+async def comando_anunciar(
+    interaction: discord.Interaction,
+    mensaje: str,
+    titulo: str | None = None,
+    rol: discord.Role | None = None,
+    imagen: str | None = None,
+    canal: discord.TextChannel | None = None,
+) -> None:
+    guild = interaction.guild
+    if guild is None or guild.id != GUILD_ID:
+        await interaction.response.send_message("Solo en Pudines.", ephemeral=True)
+        return
+
+    if canal is None:
+        canal = next(
+            (c for c in guild.text_channels if "anuncio" in _normalizar(c.name)), None
+        )
+    if canal is None:
+        canal = interaction.channel
+
+    embed = discord.Embed(
+        title=titulo or "📢 Anuncio",
+        description=mensaje,
+        colour=discord.Colour.from_str("#FEE75C"),
+    )
+    if imagen and imagen.startswith("http"):
+        embed.set_image(url=imagen)
+    embed.set_footer(
+        text=f"Por {interaction.user.display_name}",
+        icon_url=getattr(interaction.user.display_avatar, "url", None),
+    )
+
+    try:
+        aviso = await canal.send(
+            content=rol.mention if rol is not None else None,
+            embed=embed,
+            allowed_mentions=discord.AllowedMentions(roles=True),
+        )
+    except Exception as error:  # noqa: BLE001
+        await interaction.response.send_message(
+            f"No pude publicar en {canal.mention}: {error}", ephemeral=True
+        )
+        return
+
+    log.info("Anuncio publicado en %s por %s", canal, interaction.user)
+    await interaction.response.send_message(
+        f"Publicado en {aviso.jump_url}", ephemeral=True
+    )
+
+
 @tree.command(name="live", description="Avisa que estas en vivo en TikTok")
 @app_commands.describe(
     usuario="Tu usuario de TikTok (si no, uso el que quedo guardado)",
