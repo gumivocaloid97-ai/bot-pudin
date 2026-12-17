@@ -2414,15 +2414,15 @@ async def comando_anunciar(
 
 @tree.command(name="live", description="Avisa que estas en vivo en TikTok")
 @app_commands.describe(
+    mensaje="Lo que quieras decir en el anuncio (si no, uso uno mio)",
     usuario="Tu usuario de TikTok (si no, uso el que quedo guardado)",
-    titulo="De que es el live",
     rol="A quien avisarle",
     canal="Donde publicarlo (si no, el canal de anuncios)",
 )
 async def comando_live(
     interaction: discord.Interaction,
+    mensaje: str | None = None,
     usuario: str | None = None,
-    titulo: str | None = None,
     rol: discord.Role | None = None,
     canal: discord.TextChannel | None = None,
 ) -> None:
@@ -2449,9 +2449,16 @@ async def comando_live(
         canal = interaction.channel
 
     enlace = f"https://www.tiktok.com/@{nombre}/live"
+    texto = (mensaje or "").strip() or (
+        "Buenas noches, queridos oyentes... ¡Es su amigable anfitrión de siempre! "
+        "Y tengo el placer de anunciarles que nuestra encantadora Sweet Gummibear "
+        "ha encendido los micrófonos. ¡Sí, sí, están en vivo! Vengan, vengan todos "
+        "a TikTok... no se lo pierdan, o tendré que invitarlos personalmente. "
+        "¡Y eso sería tan divertido!"
+    )
     embed = discord.Embed(
         title="🔴 Estoy en vivo en TikTok",
-        description=titulo or f"Entra a ver el live de @{nombre}",
+        description=texto,
         url=enlace,
         colour=discord.Colour.from_str("#FE2C55"),
     )
