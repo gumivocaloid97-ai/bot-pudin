@@ -2334,6 +2334,114 @@ async def comando_canal_abierto(
 
 
 @tree.command(
+    name="anuncios",
+    description="Deja un canal de solo lectura y reacciones para los anuncios",
+)
+@app_commands.describe(
+    canal="Cual es el canal de anuncios (si no, lo busco por nombre)",
+    rol="Rol que si puede publicar (si no, solo admins y yo)",
+    crear="Crearlo si no existe",
+)
+@app_commands.default_permissions(manage_guild=True)
+async def comando_anuncios(
+    interaction: discord.Interaction,
+    canal: discord.TextChannel | None = None,
+    rol: discord.Role | None = None,
+    crear: bool = True,
+) -> None:
+    guild = interaction.guild
+    if guild is None or guild.id != GUILD_ID:
+        await interaction.response.send_message("Solo en Pudines.", ephemeral=True)
+        return
+    if not guild.me.guild_permissions.manage_channels:
+        await interaction.response.send_message(
+            "Necesito el permiso Gestionar canales.", ephemeral=True
+        )
+        return
+
+    await interaction.response.defer(ephemeral=True)
+
+    creado = False
+    if canal is None:
+        canal = next(
+            (c for c in guild.text_channels if "anuncio" in _normalizar(c.name)), None
+        )
+    if canal is None:
+        if not crear:
+            await interaction.followup.send(
+                "No encontre el canal. Pasalo con el campo canal o deja crear en si.",
+                ephemeral=True,
+            )
+            return
+        categoria = next(
+            (c for c in guild.categories if "informacion" in _normalizar(c.name)), None
+        )
+        try:
+            canal = await guild.create_text_channel(
+                "📢・anuncios", category=categoria, reason="Canal de anuncios"
+            )
+            creado = True
+        except Exception as error:  # noqa: BLE001
+            await interaction.followup.send(
+                f"No pude crear el canal: {error}", ephemeral=True
+            )
+            return
+
+    # Todos leen y reaccionan; nadie escribe, salvo el rol elegido y el bot.
+    permisos = canal.overwrites_for(guild.default_role)
+    permisos.view_channel = True
+    permisos.read_message_history = True
+    permisos.add_reactions = True
+    permisos.send_messages = False
+    permisos.send_messages_in_threads = False
+    permisos.create_public_threads = False
+    permisos.create_private_threads = False
+    permisos.attach_files = False
+    permisos.embed_links = False
+    try:
+        await canal.set_permissions(
+            guild.default_role, overwrite=permisos, reason="Canal de anuncios"
+        )
+    except Exception as error:  # noqa: BLE001
+        await interaction.followup.send(f"No pude: {error}", ephemeral=True)
+        return
+
+    if rol is not None:
+        del_rol = canal.overwrites_for(rol)
+        del_rol.view_channel = True
+        del_rol.send_messages = True
+        del_rol.embed_links = True
+        del_rol.attach_files = True
+        del_rol.add_reactions = True
+        try:
+            await canal.set_permissions(
+                rol, overwrite=del_rol, reason="Canal de anuncios"
+            )
+        except Exception as error:  # noqa: BLE001
+            log.warning("No pude dar paso a %s en %s: %s", rol, canal, error)
+
+    del_bot = canal.overwrites_for(guild.me)
+    del_bot.view_channel = True
+    del_bot.send_messages = True
+    del_bot.embed_links = True
+    del_bot.attach_files = True
+    try:
+        await canal.set_permissions(
+            guild.me, overwrite=del_bot, reason="Canal de anuncios"
+        )
+    except Exception as error:  # noqa: BLE001
+        log.warning("No pude asegurar mi permiso en %s: %s", canal, error)
+
+    log.info("Canal de anuncios listo: %s (rol: %s, creado: %s)", canal, rol, creado)
+    quien = f" Solo **{rol.name}** y yo podemos publicar." if rol else " Solo admins y yo publicamos."
+    accion = "Cree" if creado else "Acomode"
+    await interaction.followup.send(
+        f"{accion} **{canal.name}**: todos leen y reaccionan, nadie escribe.{quien}",
+        ephemeral=True,
+    )
+
+
+@tree.command(
     name="clips-solo-reacciones",
     description="Deja el canal de clips para reaccionar, sin poder escribir",
 )
