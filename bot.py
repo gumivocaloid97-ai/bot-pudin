@@ -201,6 +201,8 @@ except ModuleNotFoundError:
     radio = None
 
 GUILD_ID = 1575699459680112721
+GUILD_SECTA = 776821377800994826
+SERVIDORES_ANUNCIOS = {GUILD_ID, GUILD_SECTA}
 SECTA_ID = 776821377800994826
 
 # (circulo, nivel de XP minimo, dias minimos en el servidor)
@@ -2244,7 +2246,7 @@ async def comando_canal_cerrado(
 ) -> None:
     guild = interaction.guild
     if guild is None or guild.id != GUILD_ID:
-        await interaction.response.send_message("Solo en Pudines.", ephemeral=True)
+        await interaction.response.send_message("Solo en Pudines o La Secta del Vicio.", ephemeral=True)
         return
     if not guild.me.guild_permissions.manage_channels:
         await interaction.response.send_message(
@@ -2315,7 +2317,7 @@ async def comando_canal_abierto(
 ) -> None:
     guild = interaction.guild
     if guild is None or guild.id != GUILD_ID:
-        await interaction.response.send_message("Solo en Pudines.", ephemeral=True)
+        await interaction.response.send_message("Solo en Pudines o La Secta del Vicio.", ephemeral=True)
         return
     CANALES_CERRADOS.pop(canal.id, None)
     _guardar_cerrados(CANALES_CERRADOS)
@@ -2371,8 +2373,8 @@ async def comando_anunciar(
     canal: discord.TextChannel | None = None,
 ) -> None:
     guild = interaction.guild
-    if guild is None or guild.id != GUILD_ID:
-        await interaction.response.send_message("Solo en Pudines.", ephemeral=True)
+    if guild is None or guild.id not in SERVIDORES_ANUNCIOS:
+        await interaction.response.send_message("Solo en Pudines o La Secta del Vicio.", ephemeral=True)
         return
 
     if canal is None:
@@ -2460,8 +2462,8 @@ async def comando_live(
     canal: discord.TextChannel | None = None,
 ) -> None:
     guild = interaction.guild
-    if guild is None or guild.id != GUILD_ID:
-        await interaction.response.send_message("Solo en Pudines.", ephemeral=True)
+    if guild is None or guild.id not in SERVIDORES_ANUNCIOS:
+        await interaction.response.send_message("Solo en Pudines o La Secta del Vicio.", ephemeral=True)
         return
 
     direccion = (enlace or "").strip()
@@ -2563,8 +2565,8 @@ async def comando_anuncios(
     crear: bool = True,
 ) -> None:
     guild = interaction.guild
-    if guild is None or guild.id != GUILD_ID:
-        await interaction.response.send_message("Solo en Pudines.", ephemeral=True)
+    if guild is None or guild.id not in SERVIDORES_ANUNCIOS:
+        await interaction.response.send_message("Solo en Pudines o La Secta del Vicio.", ephemeral=True)
         return
     if not guild.me.guild_permissions.manage_channels:
         await interaction.response.send_message(
@@ -2665,7 +2667,7 @@ async def comando_clips_solo_reacciones(
 ) -> None:
     guild = interaction.guild
     if guild is None or guild.id != GUILD_ID:
-        await interaction.response.send_message("Solo en Pudines.", ephemeral=True)
+        await interaction.response.send_message("Solo en Pudines o La Secta del Vicio.", ephemeral=True)
         return
     if canal is None:
         canal = next(
