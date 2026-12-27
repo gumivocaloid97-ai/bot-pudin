@@ -2412,16 +2412,49 @@ async def comando_anunciar(
     )
 
 
-@tree.command(name="live", description="Avisa que estas en vivo en TikTok")
+PLATAFORMAS = {
+    "tiktok": {"nombre": "TikTok", "emoji": "🎵", "color": "#FE2C55"},
+    "youtube": {"nombre": "YouTube", "emoji": "▶️", "color": "#FF0000"},
+    "kick": {"nombre": "Kick", "emoji": "🟢", "color": "#53FC18"},
+    "twitch": {"nombre": "Twitch", "emoji": "🟣", "color": "#9146FF"},
+}
+
+
+def _plataforma_del_enlace(enlace: str) -> str | None:
+    bajo = enlace.lower()
+    if "tiktok.com" in bajo:
+        return "tiktok"
+    if "youtube.com" in bajo or "youtu.be" in bajo:
+        return "youtube"
+    if "kick.com" in bajo:
+        return "kick"
+    if "twitch.tv" in bajo:
+        return "twitch"
+    return None
+
+
+@tree.command(name="live", description="Avisa que estas en vivo, en la plataforma que sea")
 @app_commands.describe(
     mensaje="Lo que quieras decir en el anuncio (si no, uso uno mio)",
+    plataforma="Donde estas en vivo (si no, la deduzco del enlace)",
+    enlace="La direccion del live (obligatoria salvo en TikTok)",
     usuario="Tu usuario de TikTok (si no, uso el que quedo guardado)",
     rol="A quien avisarle",
     canal="Donde publicarlo (si no, el canal de anuncios)",
 )
+@app_commands.choices(
+    plataforma=[
+        app_commands.Choice(name="TikTok", value="tiktok"),
+        app_commands.Choice(name="YouTube", value="youtube"),
+        app_commands.Choice(name="Kick", value="kick"),
+        app_commands.Choice(name="Twitch", value="twitch"),
+    ]
+)
 async def comando_live(
     interaction: discord.Interaction,
     mensaje: str | None = None,
+    plataforma: app_commands.Choice[str] | None = None,
+    enlace: str | None = None,
     usuario: str | None = None,
     rol: discord.Role | None = None,
     canal: discord.TextChannel | None = None,
@@ -2431,15 +2464,39 @@ async def comando_live(
         await interaction.response.send_message("Solo en Pudines.", ephemeral=True)
         return
 
-    nombre = (usuario or _leer_tiktok_usuario() or "").strip().lstrip("@")
-    if not nombre:
+    direccion = (enlace or "").strip()
+    if direccion and not direccion.startswith("http"):
         await interaction.response.send_message(
-            "Pasame tu usuario de TikTok la primera vez: /live usuario:tu_usuario",
+            "El enlace tiene que empezar con https://", ephemeral=True
+        )
+        return
+
+    clave = plataforma.value if plataforma is not None else None
+    if clave is None and direccion:
+        clave = _plataforma_del_enlace(direccion)
+    if clave is None:
+        clave = "tiktok"
+    estilo = PLATAFORMAS[clave]
+
+    nombre = (usuario or _leer_tiktok_usuario() or "").strip().lstrip("@")
+    if clave == "tiktok":
+        if not nombre and not direccion:
+            await interaction.response.send_message(
+                "Pasame tu usuario de TikTok: /live usuario:tu_usuario "
+                "(o el enlace del live).",
+                ephemeral=True,
+            )
+            return
+        if usuario:
+            _guardar_tiktok_usuario(nombre)
+        if not direccion:
+            direccion = f"https://www.tiktok.com/@{nombre}/live"
+    elif not direccion:
+        await interaction.response.send_message(
+            f"Para {estilo['nombre']} pasame el enlace del live: /live enlace:https://...",
             ephemeral=True,
         )
         return
-    if usuario:
-        _guardar_tiktok_usuario(nombre)
 
     if canal is None:
         canal = next(
@@ -2448,7 +2505,6 @@ async def comando_live(
     if canal is None:
         canal = interaction.channel
 
-    enlace = f"https://www.tiktok.com/@{nombre}/live"
     texto = (mensaje or "").strip() or (
         "Buenas noches, queridos oyentes... ¡Es su amigable anfitrión de siempre! "
         "Y tengo el placer de anunciarles que nuestra encantadora Sweet Gummibear "
@@ -2457,15 +2513,22 @@ async def comando_live(
         "¡Y eso sería tan divertido!"
     )
     embed = discord.Embed(
-        title="🔴 Estoy en vivo en TikTok",
+        title=f"🔴 Estoy en vivo en {estilo['nombre']}",
         description=texto,
-        url=enlace,
-        colour=discord.Colour.from_str("#FE2C55"),
+        url=direccion,
+        colour=discord.Colour.from_str(estilo["color"]),
     )
-    embed.add_field(name="TikTok", value=f"@{nombre}", inline=True)
+    valor = f"@{nombre}" if clave == "tiktok" and nombre else direccion
+    embed.add_field(name=estilo["nombre"], value=valor[:1024], inline=True)
     embed.set_footer(text="Toca el boton para entrar")
     vista = discord.ui.View()
-    vista.add_item(discord.ui.Button(label="Ver el live", url=enlace, emoji="🔴"))
+    vista.add_item(
+        discord.ui.Button(
+            label=f"Ver el live en {estilo['nombre']}",
+            url=direccion,
+            emoji=estilo["emoji"],
+        )
+    )
 
     try:
         aviso = await canal.send(
